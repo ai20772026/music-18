@@ -55,6 +55,7 @@ enum ProviderRecommendationCatalog {
         }
     }
 
+    @MainActor
     static func features(for home: AggregateProviderHome) -> [AggregateFeature] {
         let provider = home.provider
         var result: [AggregateFeature] = []
