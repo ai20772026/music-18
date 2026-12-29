@@ -475,9 +475,11 @@ private struct AggregateFeatureCard: View, Equatable {
         isHovering = hovering
     }
 
+    private static let directDailyProviders: Set<String> = ["qq", "kugou"]
+
     private func open() {
         if case .open(.aggregate(.daily(_))) = feature.action,
-           feature.provider != .kugou, feature.provider != .qishui {
+           !Self.directDailyProviders.contains(feature.provider.rawValue) {
             openDestination(.aggregate(.daily(feature.provider)))
         } else if case .open(let destination) = feature.action,
                   feature.tracks.isEmpty, feature.playlistID == nil {
@@ -485,6 +487,7 @@ private struct AggregateFeatureCard: View, Equatable {
         } else {
             play()
         }
+
     }
 
     private func play() {

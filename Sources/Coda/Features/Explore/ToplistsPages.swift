@@ -72,6 +72,10 @@ struct ProviderToplistsView: View {
     @ObservedObject private var aggregate = AggregateMode.shared
     @ObservedObject private var model = HomeViewModel.aggregateToplists
 
+    private func chartSearchDestination(_ query: String) -> Destination {
+        .searchKind(SearchKindRoute(query: query, kind: .songs, source: .platform(provider)))
+    }
+
     var body: some View {
         let providers = aggregate.browsingProviders
         ScenePreservingScrollView {
@@ -92,6 +96,29 @@ struct ProviderToplistsView: View {
                 } else if model.failedToplistProviders.contains(provider) {
                     ErrorStateView(message: String(localized: "网络连接失败")) {
                         Task { await model.loadToplists(of: providers, force: true) }
+                    }
+                } else if !ProviderRecommendationCatalog.exploreChartNames(for: provider).isEmpty {
+                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                        ForEach(ProviderRecommendationCatalog.exploreChartNames(for: provider), id: \.self) { chart in
+                            NavigationLink(value: chartSearchDestination(chart)) {
+                                HStack {
+                                    Text(chart)
+                                        .font(Theme.Typography.body)
+                                        .foregroundStyle(.primary)
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right")
+                                        .font(Theme.Typography.caption)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, Theme.Spacing.page)
+                                .frame(minHeight: 56)
+                                .contentShape(Rectangle())
+                                .background(.ultraThinMaterial,
+                                            in: RoundedRectangle(cornerRadius: Theme.Radius.standard,
+                                                                 style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)

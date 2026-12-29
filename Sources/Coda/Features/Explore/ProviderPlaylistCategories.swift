@@ -41,6 +41,30 @@ struct ProviderPlaylistCategoriesView: View {
                 }
 
                 if categories.isEmpty {
+                    ForEach(ProviderRecommendationCatalog.exploreOtherCategories(for: provider), id: \.self) { category in
+                        NavigationLink(value: searchDestination(category)) {
+                            HStack {
+                                Text(category)
+                                    .font(Theme.Typography.body)
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(Theme.Typography.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, Theme.Spacing.page)
+                            .frame(minHeight: 56)
+                            .contentShape(Rectangle())
+                            .background(.ultraThinMaterial,
+                                        in: RoundedRectangle(cornerRadius: Theme.Radius.standard,
+                                                             style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, Theme.Spacing.component)
+                    }
+                }
+
+                if categories.isEmpty && ProviderRecommendationCatalog.exploreOtherCategories(for: provider).isEmpty {
                     EmptyStateView(icon: "music.note.list",
                                    title: provider.platform is any PlatformExplore
                                      ? "暂无其他公开歌单分类" : "该平台暂未提供歌单分类接口")
@@ -51,6 +75,10 @@ struct ProviderPlaylistCategoriesView: View {
         }
         .navigationTitle("其他歌单")
         .task { await catalog.load() }
+    }
+
+    private func searchDestination(_ query: String) -> Destination {
+        .searchKind(SearchKindRoute(query: query, kind: .playlists, source: .platform(provider)))
     }
 }
 

@@ -37,9 +37,7 @@ struct ExploreView: View {
         let playlistSlots = provider.homeDiscoverySlots.filter {
             !provider.showsSongRows($0) && $0 != .radios
         }
-        let recommendationTitle = playlistSlots.first.map {
-            LocalizedStringKey(provider.homeTitle(for: $0))
-        } ?? LocalizedStringKey("推荐歌单")
+        let recommendationTitle = LocalizedStringKey("推荐歌单")
         let recommendationDestination: Destination
         if let slot = playlistSlots.first {
             recommendationDestination = .aggregate(AggregatePage.discovery(provider, slot))
@@ -59,7 +57,7 @@ struct ExploreView: View {
             HStack(spacing: Theme.Spacing.control) {
                 browseCard(recommendationTitle, icon: "sparkles", destination: recommendationDestination)
                 browseCard("其他歌单", icon: "music.note.list", destination: .providerPlaylistCategories(provider))
-                if provider.supports(.toplists) {
+                if provider.supports(.toplists) || !ProviderRecommendationCatalog.exploreChartNames(for: provider).isEmpty {
                     browseCard("排行榜", icon: "chart.bar", destination: .providerToplists(provider))
                 }
             }

@@ -162,7 +162,7 @@ private struct IOSProviderRecommendationCard: View {
     private func option(_ feature: AggregateFeature) -> some View {
         Button {
             if case .open(.aggregate(.daily(_))) = feature.action,
-               provider != .kugou, provider != .qishui {
+               !Self.directDailyProviders.contains(provider.rawValue) {
                 openDestination(.aggregate(.daily(provider)))
             } else if case .open(let destination) = feature.action,
                       feature.tracks.isEmpty, feature.playlistID == nil {
@@ -198,6 +198,8 @@ private struct IOSProviderRecommendationCard: View {
         }
         .accessibilityLabel("\(provider.name)，\(feature.headline)")
     }
+
+    private static let directDailyProviders: Set<String> = ["qq", "kugou"]
 
     private func canPlay(_ feature: AggregateFeature) -> Bool {
         switch feature.action {

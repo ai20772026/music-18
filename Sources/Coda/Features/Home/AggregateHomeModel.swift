@@ -283,8 +283,16 @@ enum AggregateRecommendationModes {
         for provider: MusicProvider,
         available: [QishuiListeningScene]
     ) -> [QishuiListeningScene] {
-        if provider == .qishui || provider == .bodian {
+        if provider == .qishui {
             return QishuiListeningScene.preferences
+        }
+        if provider == .bodian, !available.isEmpty {
+            return available.filter {
+                let mode = $0.mode.lowercased()
+                let title = $0.title.lowercased()
+                return mode.contains("default") || mode.contains("familiar") || mode.contains("explore")
+                    || title.contains("默认") || title.contains("熟悉") || title.contains("探索")
+            }
         }
         let presets: [(String, Set<String>)] = [
             ("默认模式", ["default", "默认", "默认模式"]),
@@ -475,122 +483,7 @@ final class AggregateHomeModel: ObservableObject {
     }
 
     private func featureSlots(of home: AggregateProviderHome) -> [AggregateFeatureSlot] {
-        let provider = home.provider
-        var mixes: [AggregateFeature] = []
-        // Neither card has artwork of its own: the daily songs lend theirs, and the
-        // continuous mix takes another album's, so the two never look alike.
-        var seenCovers = Set<String>()
-        let dailyCovers = home.daily.compactMap(\.album.picUrl).filter { !$0.isEmpty && seenCovers.insert($0).inserted }
-        let dailyCover = dailyCovers.first?.resizedImageURL(512)
-        let continuousCover = dailyCovers.dropFirst().first?.resizedImageURL(512)
-            ?? dailyCover
-        if !home.daily.isEmpty {
-            mixes.append(.init(id: "daily:\(home.id)", provider: provider, coverURL: dailyCover,
-                               headline: provider == .qq ? String(localized: "每日30首") : home.dailyTitle,
-                               caption: String(localized: "专属推荐"),
-                               detail: Self.artists(in: home.daily),
-                               action: .open(.aggregate(.daily(provider))), tracks: home.daily))
-        }
-        // Continuous recommendations follow the account's taste.
-        let continuousMix = home.isSignedIn ? provider.homeContinuousMix : nil
-        if home.isSignedIn && (provider.homeModules.contains(.scenes) || continuousMix == .scenes) {
-            mixes += AggregateRecommendationModes.preferredScenes(for: provider, available: home.scenes).map { scene in
-                AggregateFeature(
-                    id: "scene:\(provider.rawValue):\(scene.id)",
-                    provider: provider,
-                    coverURL: continuousCover,
-                    headline: scene.title,
-                    caption: String(localized: "听歌模式"),
-                    detail: provider.name,
-                    action: .platformScene(provider, scene)
-                )
-            }
-            mixes.append(AggregateFeature(
-                id: "other-scenes:\(provider.rawValue)",
-                provider: provider,
-                coverURL: continuousCover,
-                headline: String(localized: "其他模式"),
-                caption: String(localized: "更多听歌模式"),
-                detail: provider.name,
-                action: .open(.aggregate(.qishuiModes(provider)))
-            ))
-        }
-        switch continuousMix {
-        case .scenes: break
-        case .guessYouLike:
-            mixes.append(.init(id: "fm:\(home.id)", provider: provider, coverURL: continuousCover,
-                               headline: String(localized: "猜你喜欢"), caption: String(localized: "连续推荐"),
-                               detail: String(localized: "根据你的口味，一首接一首"), action: .qqScene))
-        case .personalFM:
-            if provider == .netease || provider == .kugou || provider.rawValue == "kuwo"
-                || provider.homeModules.contains(.scenes) {
-                break
-            } else {
-                mixes.append(.init(id: "fm:\(home.id)", provider: provider, coverURL: continuousCover,
-                                   headline: String(localized: "私人漫游"), caption: String(localized: "连续推荐"),
-                                   detail: String(localized: "根据你的口味，一首接一首"), action: .fm(provider)))
-            }
-        case nil: break
-        }
-        if home.isSignedIn, provider == .netease, provider.supports(.intelligenceList) {
-            mixes.append(AggregateFeature(
-                id: "heartbeat:\(provider.rawValue)",
-                provider: provider,
-                coverURL: continuousCover,
-                headline: String(localized: "心动模式"),
-                caption: String(localized: "基于喜欢的歌曲"),
-                detail: provider.name,
-                action: .roamingMode(provider, "heartbeat")
-            ))
-        }
-        if home.isSignedIn, provider == .netease, provider.supports(.recommendedSongs) {
-            mixes.append(AggregateFeature(
-                id: "recommended:\(provider.rawValue)",
-                provider: provider,
-                coverURL: continuousCover,
-                headline: String(localized: "猜你喜欢"),
-                caption: String(localized: "个性推荐"),
-                detail: provider.name,
-                action: .roamingMode(provider, "recommended")
-            ))
-        }
-        if home.isSignedIn, provider.homeModules.contains(.similar), !home.suggestions.likedTracks.isEmpty {
-            mixes.append(AggregateFeature(
-                id: "similar-songs:\(provider.rawValue)",
-                provider: provider,
-                coverURL: home.suggestions.likedTracks.first?.album.picUrl?.resizedImageURL(512),
-                headline: String(localized: "相似歌曲"),
-                caption: String(localized: "根据你的喜好推荐"),
-                detail: provider.name,
-                action: .open(.aggregate(.liked(provider))),
-                tracks: home.suggestions.likedTracks
-            ))
-        }
-        if home.isSignedIn, provider.supports(.similarArtists), provider.supports(.artistDetail) {
-            mixes.append(AggregateFeature(
-                id: "similar-artists:\(provider.rawValue)",
-                provider: provider,
-                coverURL: nil,
-                headline: provider == .qq ? String(localized: "歌手漫游") : String(localized: "相似艺人"),
-                caption: provider == .qq ? String(localized: "根据相似艺人推荐") : String(localized: "相似艺人漫游"),
-                detail: provider.name,
-                action: .similarArtists(provider)
-            ))
-        }
-        for slot in home.songSlots {
-            guard case .songs(let tracks) = home.discovery.contents[slot], !tracks.isEmpty else { continue }
-            mixes.append(AggregateFeature(
-                id: "home-songs:\(provider.rawValue):\(slot.rawValue)",
-                provider: provider,
-                coverURL: tracks.first?.album.picUrl?.resizedImageURL(512),
-                headline: provider.homeTitle(for: slot),
-                caption: String(localized: "推荐歌曲"),
-                detail: Self.artists(in: tracks),
-                action: .open(.aggregate(.discovery(provider, slot))),
-                tracks: tracks
-            ))
-        }
-        var mixSlots = mixes.map(AggregateFeatureSlot.card)
+        var mixSlots = ProviderRecommendationCatalog.features(for: home).map(AggregateFeatureSlot.card)
         if home.awaitsDaily { mixSlots.insert(.placeholder(id: "daily:\(home.id)"), at: 0) }
         return mixSlots
     }
