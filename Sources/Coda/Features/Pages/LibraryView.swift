@@ -91,6 +91,24 @@ struct LibraryView: View {
                     .padding(.horizontal, phoneLayout.contentInset)
                 LocalPlaylistsLibrarySection()
                     .padding(.horizontal, phoneLayout.contentInset)
+                Button {
+                    openPhoneShortcut(.recents, requiresLogin: false)
+                } label: {
+                    HStack(spacing: Theme.Spacing.control) {
+                        Label("最近播放", systemImage: "clock.fill")
+                            .font(Theme.Typography.sectionTitle.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, phoneLayout.contentInset)
+                .accessibilityIdentifier("library-recent-playback")
                 LocalFavoritesLibrarySection()
                     .padding(.horizontal, phoneLayout.contentInset)
                 if !aggregate.providers.isEmpty {

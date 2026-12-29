@@ -136,10 +136,10 @@ struct AddToPlaylistContent: View {
                         creationEditor(on: createPlatform)
                         Divider().overlay(separator)
                     }
-                    if settings.enhancedFeaturesEnabled && settings.localPlaylistsEnabled {
+                    if settings.localPlaylistsEnabled {
                         localPlaylistsBlock
                     }
-                    if platforms.isEmpty && (!settings.enhancedFeaturesEnabled || !settings.localPlaylistsEnabled) {
+                    if platforms.isEmpty && !settings.localPlaylistsEnabled {
                         Text("登录音乐平台后即可收藏歌曲")
                             .foregroundStyle(secondaryForeground)
                             .frame(maxWidth: .infinity, minHeight: 100)

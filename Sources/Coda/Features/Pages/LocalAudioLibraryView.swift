@@ -5,8 +5,7 @@ import AppKit
 #endif
 
 /// Library banner & inline entry for device-local audio files (MP3/FLAC/M4A/WAV/AAC).
-/// Completely hidden on BOTH macOS and iOS when `settings.localAudioLibraryEnabled == false`
-/// or in Pure Vanilla Mode (`!settings.enhancedFeaturesEnabled`).
+/// Hidden when the user explicitly disables `settings.localAudioLibraryEnabled`.
 struct LocalAudioLibrarySection: View {
     @ObservedObject private var store = LocalAudioLibraryStore.shared
     @ObservedObject private var settings = SettingsManager.shared
@@ -25,7 +24,7 @@ struct LocalAudioLibrarySection: View {
     }()
 
     var body: some View {
-        if settings.enhancedFeaturesEnabled && settings.localAudioLibraryEnabled {
+        if settings.localAudioLibraryEnabled {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Label("本地音乐", systemImage: "music.note.house.fill")

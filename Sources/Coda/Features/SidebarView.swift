@@ -928,7 +928,6 @@ struct AccountSwitcherGlassPill: View {
             .padding(.leading, 8)
             .padding(.trailing, 12)
             .frame(height: height)
-            .modifier(FloatingGlassSurface(shape: Capsule(), interactive: true))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

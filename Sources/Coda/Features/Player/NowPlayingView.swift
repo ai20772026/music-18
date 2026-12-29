@@ -1051,14 +1051,26 @@ struct NowPlayingView: View {
         init(width: CGFloat) { scale = min(1.15, max(0.95, width / 356)) }
         init(scale: CGFloat) { self.scale = scale }
         var progressHeight: CGFloat { 52 * scale }
-        var progressGap: CGFloat { 24 * scale }
+        var progressGap: CGFloat {
+            #if os(iOS)
+            16 * scale
+            #else
+            24 * scale
+            #endif
+        }
         var transportHeight: CGFloat { 82 * scale }
         var transportGap: CGFloat { 36 * scale }
         var volumeHeight: CGFloat { 32 * scale }
         var utilityGap: CGFloat { 4 * scale }
         var utilityHeight: CGFloat { 50 * scale }
         var trackHeight: CGFloat { 7 * scale }
-        var totalHeight: CGFloat { 280 * scale }
+        var totalHeight: CGFloat {
+            #if os(iOS)
+            150 * scale
+            #else
+            280 * scale
+            #endif
+        }
     }
 
     private func playbackControls<Utility: View>(width: CGFloat, animated: Bool = false,
@@ -1071,6 +1083,11 @@ struct NowPlayingView: View {
                                    trackHeight: metrics.trackHeight)
             }
             Color.clear.frame(height: metrics.progressGap)
+            #if os(iOS)
+            controlLayer(animated: animated, offset: 165, showDelay: 0.05, hideDelay: 0.05) {
+                nowPlayingTransportControls(width: width, height: metrics.transportHeight)
+            }
+            #else
             controlLayer(animated: animated, offset: 165, showDelay: 0.05, hideDelay: 0.05) {
                 PlayerTransportControls(width: width, height: metrics.transportHeight)
             }
@@ -1082,6 +1099,7 @@ struct NowPlayingView: View {
             controlLayer(animated: animated, offset: 128, showDelay: 0.10, hideDelay: 0) {
                 utility().frame(height: metrics.utilityHeight)
             }
+            #endif
         }
         .frame(width: width)
         .fixedSize(horizontal: false, vertical: true)
@@ -1415,9 +1433,7 @@ struct NowPlayingView: View {
         GeometryReader { available in
             let controlsWidth = portraitControlsWidth(availableWidth: width)
             let metrics = ControlMetrics(width: controlsWidth)
-            let controlsHeight = metrics.progressHeight + metrics.progressGap
-                + metrics.transportHeight + metrics.transportGap
-                + metrics.volumeHeight + metrics.utilityGap + metrics.utilityHeight
+            let controlsHeight = metrics.totalHeight
             let coverSize = max(0, min(width,
                 available.size.height - controlsHeight - iPadMetadataHeight - 32))
             VStack(spacing: 0) {
@@ -1686,6 +1702,35 @@ struct NowPlayingView: View {
         }
     }
 
+    private func nowPlayingTransportControls(width: CGFloat, height: CGFloat = 82,
+                                             maxGlyphScale: CGFloat = 1) -> some View {
+        let sideWidth = min(44, width / 5)
+        let seekWidth = max(0, (width - 2 * sideWidth) / 4)
+        let playWidth = max(0, width - 2 * sideWidth - 2 * seekWidth)
+        let glyphScale = min(maxGlyphScale, width / 280)
+        return HStack(spacing: 0) {
+            playbackModeControl
+                .frame(width: sideWidth, height: height)
+            PlayerTransportButton(icon: "backward.fill", label: "上一首", size: 28 * glyphScale,
+                                  width: seekWidth, height: height,
+                                  disabled: player.isFMMode || !player.canGoPrevious, action: player.previous)
+                .accessibilityIdentifier("nowPlayingPreviousButton")
+            PlayerPlayPauseButton(isPlaying: player.isPlaying, isLoading: player.showsPlaybackLoading,
+                                  size: 40 * glyphScale, width: playWidth, height: height,
+                                  action: player.togglePlayPause)
+                .accessibilityIdentifier("iPadPlayPauseButton")
+            PlayerTransportButton(icon: "forward.fill", label: "下一首", size: 28 * glyphScale,
+                                  width: seekWidth, height: height, action: player.next)
+                .accessibilityIdentifier("nowPlayingNextButton")
+            PlayerTransportButton(icon: "list.bullet", label: "待播清单", size: 17,
+                                  width: sideWidth, height: height,
+                                  active: iPadPanel == .queue && playlistTrack == nil,
+                                  disabled: player.isFMMode, action: toggleQueuePanel)
+                .accessibilityIdentifier("nowPlayingQueueButton")
+        }
+        .frame(width: width, height: height)
+    }
+
     #endif
 
     private var currentPortraitContentPage: NowPlayingContentPage {
@@ -1856,7 +1901,7 @@ struct NowPlayingView: View {
                         trackHeight: trackHeight
                     )
                     Color.clear.frame(height: sectionGap)
-                    PlayerTransportControls(width: controlWidth, height: transportHeight)
+                    nowPlayingTransportControls(width: controlWidth, height: transportHeight)
                     Color.clear.frame(height: sectionGap)
                     volumeControl(rowHeight: volumeHeight, trackHeight: trackHeight)
                     Color.clear.frame(height: max(4, sectionGap * 0.6))
@@ -2435,8 +2480,13 @@ struct NowPlayingView: View {
                 NowPlayingScrubber(showsRemainingTime: true, rowHeight: plan.progressHeight,
                                    trackHeight: trackHeight)
                     .padding(.bottom, plan.progressGap)
+                #if os(iOS)
+                nowPlayingTransportControls(width: controlsWidth, height: plan.transportHeight,
+                                            maxGlyphScale: plan.scale)
+                #else
                 PlayerTransportControls(width: controlsWidth, height: plan.transportHeight,
                                         maxGlyphScale: plan.scale)
+                #endif
                 if plan.showsVolume {
                     volumeControl(rowHeight: plan.volumeHeight, trackHeight: trackHeight)
                         .padding(.top, plan.transportGap)
@@ -2522,7 +2572,11 @@ struct NowPlayingView: View {
             NowPlayingScrubber(showsRemainingTime: true, rowHeight: metrics.progressHeight,
                                trackHeight: metrics.trackHeight)
                 .frame(width: width)
+            #if os(iOS)
+            nowPlayingTransportControls(width: width)
+            #else
             PlayerTransportControls(width: width)
+            #endif
             volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
             HStack {
                 CurrentPlaybackDeviceButton(showsName: false)

@@ -59,7 +59,7 @@ struct LocalPlaylistsLibrarySection: View {
     @State private var selectedPlaylistID: UUID?
 
     var body: some View {
-        if settings.enhancedFeaturesEnabled && settings.localPlaylistsEnabled {
+        if settings.localPlaylistsEnabled {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Image(systemName: "folder.badge.plus")
@@ -613,7 +613,7 @@ struct AddToLocalPlaylistSection: View {
     @State private var newName = ""
 
     var body: some View {
-        if settings.enhancedFeaturesEnabled && settings.localPlaylistsEnabled {
+        if settings.localPlaylistsEnabled {
             Section("本地歌单（跨平台离线）") {
                 Button {
                     newName = ""

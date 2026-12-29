@@ -908,27 +908,21 @@ struct WideTopChromeLeading: View {
     let canGoBack: Bool
     let onBack: () -> Void
 
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        CompatGlassGroup(spacing: 8) {
-            HStack(spacing: 8) {
-                if canGoBack {
-                    FloatingGlassCircleButton(
-                        systemImage: "chevron.backward",
-                        label: "返回",
-                        accessibilityID: "wideTopBackButton",
-                        action: onBack
-                    )
-                    .blocksTouchPassThrough(in: Circle())
-                    .compatGlassEffectID("top-back", in: glassNamespace)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                } else {
-                    AccountSwitcherGlassPill()
-                        .compatGlassEffectID("top-account", in: glassNamespace)
-                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
-                }
+        HStack(spacing: 8) {
+            if canGoBack {
+                WideTopChromeButton(
+                    systemImage: "chevron.backward",
+                    label: "返回",
+                    accessibilityID: "wideTopBackButton",
+                    action: onBack
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            } else {
+                AccountSwitcherGlassPill()
+                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
             }
         }
         .animation(reduceMotion ? nil : AppAnimation.snappy, value: canGoBack)
@@ -943,7 +937,6 @@ struct WideTopChromeTrailing: View {
     let onToggleCoverFlow: () -> Void
     let onOpenSettings: () -> Void
 
-    @Namespace private var glassNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var standardStyleIcon: String {
@@ -951,36 +944,51 @@ struct WideTopChromeTrailing: View {
     }
 
     var body: some View {
-        CompatGlassGroup(spacing: 8) {
-            HStack(spacing: 8) {
-                if canToggleCoverFlow {
-                    FloatingGlassCircleButton(
-                        systemImage: isCoverFlowEnabled ? standardStyleIcon : "rectangle.stack",
-                        label: isCoverFlowEnabled ? "切换到一般样式" : "切换到封面流",
-                        accessibilityID: "wideCoverFlowToggle",
-                        action: onToggleCoverFlow
-                    )
-                    .blocksTouchPassThrough(in: Circle())
-                    .compatGlassEffectID("top-coverflow", in: glassNamespace)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
+        HStack(spacing: 8) {
+            if canToggleCoverFlow {
+                WideTopChromeButton(
+                    systemImage: isCoverFlowEnabled ? standardStyleIcon : "rectangle.stack",
+                    label: isCoverFlowEnabled ? "切换到一般样式" : "切换到封面流",
+                    accessibilityID: "wideCoverFlowToggle",
+                    action: onToggleCoverFlow
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
 
-                if showsSettingsButton {
-                    FloatingGlassCircleButton(
-                        systemImage: "gearshape",
-                        label: "设置",
-                        accessibilityID: "wideSettingsButton",
-                        action: onOpenSettings
-                    )
-                    .blocksTouchPassThrough(in: Circle())
-                    .compatGlassEffectID("top-settings", in: glassNamespace)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
+            if showsSettingsButton {
+                WideTopChromeButton(
+                    systemImage: "gearshape",
+                    label: "设置",
+                    accessibilityID: "wideSettingsButton",
+                    action: onOpenSettings
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
         .animation(reduceMotion ? nil : AppAnimation.snappy, value: canToggleCoverFlow)
         .animation(reduceMotion ? nil : AppAnimation.snappy, value: isCoverFlowEnabled)
         .animation(reduceMotion ? nil : AppAnimation.snappy, value: showsSettingsButton)
+    }
+}
+
+private struct WideTopChromeButton: View {
+    let systemImage: String
+    let label: LocalizedStringKey
+    let accessibilityID: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .blocksTouchPassThrough(in: Circle())
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(accessibilityID)
     }
 }
 

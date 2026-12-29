@@ -392,10 +392,12 @@ struct SearchView: View {
             }
         }
         #endif
-        .appTabRootNavigationTitle(searchText.isEmpty
-                                ? String(localized: "探索")
-                                : String(localized: "搜索：\(searchText)"))
+        .appTabRootNavigationTitle(String(localized: "搜索"))
         .onChange(of: searchableProviders) { session.platformsChanged(to: $0) }
+        .onChange(of: session.scope) { _ in
+            let model = activeSearchModel
+            if !activeSearchTabs.contains(model.tab) { model.tab = .all }
+        }
         .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(suggestionsEnabled):\(searchText)") {
             searchKeywords = []
             let provider = MusicProviderContext.shared.current
@@ -556,9 +558,9 @@ struct SearchView: View {
                         .aboveHorizontalScroller()
                 }
                 #endif
-                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, historyEnabled {
-                    searchHistorySection
-                }
+                if !searchableProviders.isEmpty { scopePicker }
+                SearchTabPicker(model: activeSearchModel, selectedColor: activeSearchColor,
+                                tabs: activeSearchTabs)
                 if suggestionsEnabled, MusicProviderContext.shared.current.supports(.searchSuggestions) {
                     keywordChips
                         .accessibilityElement(children: .contain)
@@ -568,8 +570,7 @@ struct SearchView: View {
                 }
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                     let aggregating = !searchableProviders.isEmpty
-                    let model = session.model(aggregating: aggregating)
-                    if aggregating { scopePicker } else { SearchTabPicker(model: model) }
+                    let model = activeSearchModel
                     SearchResultsView(model: model, query: searchText,
                                       merged: aggregating && session.scope == .all ? session : nil,
                                       providers: searchableProviders,
@@ -577,8 +578,9 @@ struct SearchView: View {
                         .id(aggregating ? session.scope.title : "")
                         .contentCrossfade(on: session.scope)
                 } else {
-                    // 探索 has no separate 精选 page in any layout: browse here.
-                    ExploreShelves()
+                    if historyEnabled {
+                        searchHistorySection
+                    }
                 }
                 PlayerClearanceSpacer()
             }
@@ -706,32 +708,107 @@ struct SearchView: View {
         .accessibilityIdentifier("searchHistorySection")
     }
 
-    private var scopePicker: some View {
-        Picker("", selection: $session.scope) {
-            Text("综合").tag(SearchSession.Scope.all)
-            ForEach(searchableProviders) { provider in
-                Text(provider.shortName).tag(SearchSession.Scope.platform(provider))
-            }
+    private var activeSearchModel: SearchViewModel {
+        session.model(aggregating: !searchableProviders.isEmpty || session.scope != .all)
+    }
+
+    private var activeSearchProviders: [MusicProvider] {
+        if case .platform(let provider) = session.scope {
+            return [provider]
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, Theme.Layout.contentInset)
+        return searchableProviders
+    }
+
+    private var activeSearchTabs: [SearchViewModel.Tab] {
+        SearchViewModel.Tab.allCases.filter { tab in
+            guard tab != .all else { return true }
+            if activeSearchProviders.isEmpty {
+                return SearchViewModel.supports(tab, provider: MusicProviderContext.shared.current)
+            }
+            return activeSearchProviders.contains { SearchViewModel.supports(tab, provider: $0) }
+        }
+    }
+
+    private var activeSearchColor: Color {
+        if case .platform(let provider) = session.scope {
+            return provider.palette.first ?? Theme.accent
+        }
+        return Theme.accent
+    }
+
+    private var scopePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.small) {
+                SearchOptionChip(title: "聚合搜索", selected: session.scope == .all,
+                                 color: Theme.accent, systemImage: "magnifyingglass") {
+                    session.scope = .all
+                }
+                ForEach(searchableProviders) { provider in
+                    SearchOptionChip(title: provider.shortName,
+                                     selected: session.scope == .platform(provider),
+                                     color: provider.palette.first ?? Theme.accent) {
+                        session.scope = .platform(provider)
+                    }
+                }
+            }
+            .padding(.horizontal, Theme.Layout.contentInset)
+        }
         .accessibilityIdentifier("searchScopePicker")
+        .aboveHorizontalScroller()
     }
 }
 
 private struct SearchTabPicker: View {
     @ObservedObject var model: SearchViewModel
+    let selectedColor: Color
+    let tabs: [SearchViewModel.Tab]
 
     var body: some View {
-        Picker("", selection: $model.tab) {
-            ForEach(SearchViewModel.Tab.allCases.filter { SearchViewModel.supports($0, provider: MusicProviderContext.shared.current) }) { tab in
-                Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.small) {
+                ForEach(tabs) { tab in
+                    SearchOptionChip(title: tab.rawValue, selected: model.tab == tab,
+                                     color: selectedColor) {
+                        model.tab = tab
+                    }
+                }
             }
+            .padding(.horizontal, Theme.Layout.contentInset)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .padding(.horizontal, Theme.Layout.contentInset)
+        .accessibilityIdentifier("searchResultCategoryPicker")
+        .aboveHorizontalScroller()
+    }
+}
+
+private struct SearchOptionChip: View {
+    let title: String
+    let selected: Bool
+    let color: Color
+    var systemImage: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.tight) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                Text(title)
+                    .lineLimit(1)
+            }
+            .font(Theme.Typography.caption.weight(selected ? .semibold : .medium))
+            .foregroundStyle(selected ? color : Color.primary)
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.vertical, Theme.Spacing.small)
+            .background(selected ? color.opacity(0.15) : Color.primary.opacity(0.055), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(selected ? color.opacity(0.55) : Color.primary.opacity(0.08),
+                                       lineWidth: 0.8)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

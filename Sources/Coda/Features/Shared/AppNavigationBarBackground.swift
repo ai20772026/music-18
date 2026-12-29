@@ -1,5 +1,7 @@
-import Combine
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// The active page supplies the same color to its system bar and window safe areas.
 struct AppPageBackgroundKey: PreferenceKey {
@@ -66,7 +68,7 @@ extension EnvironmentValues {
 /// The large title of a phone tab root, placed first in its scrolling content.
 /// UIKit's large title always sits below a full empty bar row; this one
 /// starts inside that row so the gap under the status bar is smaller, and
-/// the bar shows the inline title once it scrolls away, as UIKit's does.
+/// leaves the navigation bar clear when it scrolls away.
 /// Renders nothing where the system large title is used.
 /// The stack holding it lifts itself with `appTabRootTitleLift`; the header
 /// can't, since a view's laid-out height can't go below zero.
@@ -149,7 +151,6 @@ private struct AppRootNavigationTitle: ViewModifier {
     #if os(iOS)
     var phoneLayout = PhonePageLayout()
     @Environment(\.phoneLandscapeChrome) private var phoneLandscapeChrome
-    @Environment(\.appMainTitleHidden) private var mainTitleHidden
     private var drawsTitle: Bool { tabRoot && phoneLayout.isEnabled && !phoneLandscapeChrome }
     #endif
     #if os(macOS)
@@ -161,24 +162,19 @@ private struct AppRootNavigationTitle: ViewModifier {
         content
             #if os(iOS)
             // Still named for pushed pages' back buttons.
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(drawsTitle ? .inline : .large)
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .environment(\.appTabRootTitle, drawsTitle ? title : nil)
             .toolbar {
                 if drawsTitle {
                     ToolbarItem(placement: .principal) {
-                        Text(title)
-                            .font(.headline)
-                            .opacity(mainTitleHidden ? 1 : 0)
-                            .animation(.easeInOut(duration: 0.2), value: mainTitleHidden)
-                            .accessibilityHidden(!mainTitleHidden)
+                        Color.clear
+                            .frame(width: 1, height: 1)
+                            .accessibilityHidden(true)
                     }
                 }
             }
-            // While the title shows under the bar, the bar draws nothing over
-            // it, like UIKit's large-title scroll edge; one API for every release.
-            .toolbarBackground(drawsTitle && !mainTitleHidden ? .hidden : .automatic,
-                               for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
             #else
             .navigationTitle(compactWindowLayout ? "" : title)
             .toolbar {
@@ -198,7 +194,6 @@ private struct AppRootNavigationTitle: ViewModifier {
 
 private struct AppNavigationBarBackground: ViewModifier {
     @State private var mainTitleHidden: Bool?
-    @State private var pageBackground: Color?
     var phoneLayout = PhonePageLayout()
     @Environment(\.phoneLandscapeChrome) private var phoneLandscapeChrome
     #if os(macOS)
@@ -209,7 +204,9 @@ private struct AppNavigationBarBackground: ViewModifier {
             #if os(iOS)
             .toolbarRole(.navigationStack)
             .toolbar(phoneLayout.isEnabled && !phoneLandscapeChrome ? .visible : .hidden, for: .navigationBar)
-            .modifier(PhoneNavigationGlass(backgroundColor: pageBackground))
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .navigationTitle("")
+            .background(MinimalNavigationBackLabel().allowsHitTesting(false).accessibilityHidden(true))
             #else
             // MainWindowConfigurator controls NSToolbar visibility. Hiding the
             // SwiftUI window toolbar also removes the native window buttons
@@ -224,7 +221,6 @@ private struct AppNavigationBarBackground: ViewModifier {
                 }
             }
             #endif
-            .onPreferenceChange(AppPageBackgroundKey.self) { pageBackground = $0 }
     }
 
     private func titleTracking(_ content: Content) -> some View {
@@ -251,126 +247,33 @@ private struct AppNavigationBarBackground: ViewModifier {
 }
 
 #if os(iOS)
-/// Decorate the system bar on older releases; UIKit still owns layout,
-/// titles, buttons, scroll-edge transitions and the back gesture.
-private struct PhoneNavigationGlass: ViewModifier {
-    let backgroundColor: Color?
-    var phoneLayout = PhonePageLayout()
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if phoneLayout.isEnabled {
-            if #available(iOS 26.0, *) { content }
-            else { content.background(LegacyPhoneNavigationGlass(backgroundColor: backgroundColor)) }
-        } else { content }
+private struct MinimalNavigationBackLabel: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller {
+        Controller()
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.apply()
+    }
+
+    @MainActor
+    final class Controller: UIViewController {
+        override func loadView() {
+            view = UIView()
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+            view.accessibilityElementsHidden = true
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        func apply() {
+            navigationController?.topViewController?.navigationItem.backButtonDisplayMode = .minimal
+        }
     }
 }
-
-/// Style the existing navigation bar, including its status-bar extension, so
-/// large titles and pushed pages keep UIKit's sizing and back gestures.
-private struct LegacyPhoneNavigationGlass: UIViewControllerRepresentable {
-    let backgroundColor: Color?
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func makeUIViewController(context: Context) -> NavigationGlassController {
-        NavigationGlassController()
-    }
-
-    func updateUIViewController(_ controller: NavigationGlassController, context: Context) {
-        controller.pageBackground = backgroundColor.map { UIColor($0) }
-        controller.dark = colorScheme == .dark
-        controller.reduceTransparency = reduceTransparency
-        controller.applyAppearance()
-    }
-}
-
-private final class NavigationGlassController: UIViewController {
-    var pageBackground: UIColor?
-    var dark = false
-    var reduceTransparency = false
-    private var bgCancellables: Set<AnyCancellable> = []
-
-    override func loadView() {
-        view = UIView()
-        view.isUserInteractionEnabled = false
-        view.accessibilityElementsHidden = true
-        let store = CustomBackgroundStore.shared
-        Publishers.Merge(
-            store.$enabled.map { _ in () }.eraseToAnyPublisher(),
-            store.$imageRevision.map { _ in () }.eraseToAnyPublisher()
-        )
-        .sink { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.applyAppearance()
-            }
-        }
-        .store(in: &bgCancellables)
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        applyAppearance()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        applyAppearance()
-    }
-
-    func applyAppearance() {
-        // Updates can arrive while a retained tab is off screen. Its next
-        // appearance will apply its own environment without recoloring another tab.
-        guard isViewLoaded, view.window != nil,
-              let bar = navigationController?.navigationBar else { return }
-        let customBgActive = CustomBackgroundStore.shared.isActive && pageBackground == nil
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        if customBgActive {
-            appearance.backgroundEffect = nil
-            appearance.backgroundColor = .clear
-            appearance.shadowColor = .clear
-        } else if reduceTransparency {
-            appearance.backgroundColor = pageBackground ?? .systemBackground
-        } else {
-            appearance.backgroundEffect = UIBlurEffect(style: dark
-                ? .systemUltraThinMaterialDark : .systemUltraThinMaterialLight)
-            appearance.backgroundColor = (dark ? UIColor.black : .white)
-                .withAlphaComponent(GlassSurfaceStyle.faceOpacity(dark: dark))
-            appearance.backgroundImage = faceHighlight()
-            appearance.shadowColor = UIColor.white.withAlphaComponent(
-                GlassSurfaceStyle.highlightOpacity(dark: dark) * 0.35)
-        }
-        bar.standardAppearance = appearance
-        // At the scroll edge, match the page without a material tint or seam.
-        let scrollEdge = UINavigationBarAppearance()
-        if customBgActive {
-            scrollEdge.configureWithTransparentBackground()
-            scrollEdge.backgroundColor = .clear
-        } else {
-            scrollEdge.configureWithOpaqueBackground()
-            scrollEdge.backgroundColor = pageBackground ?? .systemBackground
-        }
-        scrollEdge.shadowColor = .clear
-        bar.scrollEdgeAppearance = scrollEdge
-        bar.compactAppearance = appearance
-        bar.compactScrollEdgeAppearance = scrollEdge
-    }
-
-    private func faceHighlight() -> UIImage {
-        let size = CGSize(width: 2, height: 128)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
-            let colors = [UIColor.white.withAlphaComponent(dark ? 0.07 : 0.18).cgColor,
-                          UIColor.white.withAlphaComponent(0.01).cgColor,
-                          UIColor.black.withAlphaComponent(dark ? 0.06 : 0.02).cgColor]
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                                         colors: colors as CFArray, locations: [0, 0.5, 1]) {
-                renderer.cgContext.drawLinearGradient(gradient, start: .zero,
-                    end: CGPoint(x: 0, y: size.height), options: [])
-            }
-        }.resizableImage(withCapInsets: .zero, resizingMode: .stretch)
-    }
-}
-
 #endif
+

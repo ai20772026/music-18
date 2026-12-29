@@ -894,8 +894,7 @@ struct CustomBackgroundPageSurface: View {
 }
 
 #if os(iOS)
-/// Hides opaque NavigationBar and ScrollView backgrounds while the custom background is active
-/// in portrait so the wallpaper extends seamlessly under the top title bar and bottom chrome.
+/// Keeps the iOS navigation bar transparent and lets active wallpapers extend behind scroll views.
 struct CustomBackgroundNavBarModifier: ViewModifier {
     @ObservedObject private var store = CustomBackgroundStore.shared
     @Environment(\.phoneLandscapeChrome) private var isPhoneLandscape
@@ -903,7 +902,7 @@ struct CustomBackgroundNavBarModifier: ViewModifier {
     func body(content: Content) -> some View {
         let active = store.isActive && !isPhoneLandscape
         content
-            .toolbarBackground(active ? .hidden : .automatic, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .scrollContentBackground(active ? .hidden : .automatic)
     }
 }

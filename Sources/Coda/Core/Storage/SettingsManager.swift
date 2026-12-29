@@ -1434,7 +1434,7 @@ final class SettingsManager: ObservableObject {
         }
     }
 
-    /// Shows the "最近播放" playlists/albums horizontal shelf inside Library (default OFF for a clean library).
+    /// Shows the "最近播放" playlists/albums horizontal shelf inside Library.
     @Published var showRecentCollectionsSection: Bool {
         didSet {
             RunLog.setting("音乐库显示最近播放歌单栏", oldValue, showRecentCollectionsSection)
@@ -1443,7 +1443,6 @@ final class SettingsManager: ObservableObject {
     }
 
     /// Shows the Local Audio File Scanner & Player (MP3/FLAC/M4A/WAV) across macOS & iOS Library.
-    /// Default OFF; turning OFF hides all local audio sections completely on both Mac and iPhone.
     @Published var localAudioLibraryEnabled: Bool {
         didSet {
             RunLog.setting("显示本机本地音乐扫描", oldValue, localAudioLibraryEnabled)
@@ -2161,9 +2160,9 @@ final class SettingsManager: ObservableObject {
         }
         knownBluetoothDevices = defaults.stringArray(forKey: Keys.knownBluetoothDevices) ?? []
         carPlayNowPlayingLyricsEnabled = defaults.object(forKey: Keys.carPlayNowPlayingLyricsEnabled) as? Bool ?? true
-        localAudioLibraryEnabled = defaults.object(forKey: Keys.localAudioLibraryEnabled) as? Bool ?? false
-        localPlaylistsEnabled = defaults.object(forKey: Keys.localPlaylistsEnabled) as? Bool ?? false
-        showRecentCollectionsSection = defaults.object(forKey: Keys.showRecentCollectionsSection) as? Bool ?? false
+        localAudioLibraryEnabled = defaults.object(forKey: Keys.localAudioLibraryEnabled) as? Bool ?? true
+        localPlaylistsEnabled = defaults.object(forKey: Keys.localPlaylistsEnabled) as? Bool ?? true
+        showRecentCollectionsSection = defaults.object(forKey: Keys.showRecentCollectionsSection) as? Bool ?? true
         remoteAnnouncementsEnabled = defaults.object(forKey: Keys.remoteAnnouncementsEnabled) as? Bool ?? true
         lyricsTapMiniCoverReturnsToCover = defaults.object(forKey: Keys.lyricsTapMiniCoverReturnsToCover) as? Bool ?? true
         iPhoneLastNowPlayingShowsLyrics = defaults.object(forKey: Keys.iPhoneLastNowPlayingShowsLyrics) as? Bool ?? false
