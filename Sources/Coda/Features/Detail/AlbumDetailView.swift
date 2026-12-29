@@ -317,6 +317,7 @@ struct AlbumDetailView: View {
             filter: $filter, searchFocused: $searchFocused,
             searchPlaceholder: String(localized: "在专辑中搜索"),
             fullBleedArtwork: usesPlaylistStyle,
+            usesArtworkPalette: usesPlaylistStyle,
             motionCoverURL: {
                 #if os(iOS)
                 return motionCoverEnabled ? motionCoverURL : nil

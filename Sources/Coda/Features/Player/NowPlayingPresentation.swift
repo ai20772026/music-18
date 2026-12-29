@@ -15,13 +15,9 @@ enum NowPlayingPresentationMetrics {
     static let dismissPrediction: CGFloat = 190
     static let miniPlayerExpandDistance: CGFloat = 28
     static let miniPlayerExpandPrediction: CGFloat = 72
-    // A full-height spring overshoots above its final position and briefly
-    // exposes the browsing page below the player's bottom edge. Keep the
-    // entrance monotonic so the backdrop always covers that edge as it settles.
-    static let presentationAnimation = Animation.timingCurve(
-        0.16, 1, 0.3, 1,
-        duration: 0.52
-    )
+    static let lyricsOpenDistance: CGFloat = 64
+    static let lyricsOpenPrediction: CGFloat = 128
+    static let presentationAnimation = Animation.spring(response: 0.45, dampingFraction: 1, blendDuration: 0)
 
     static func shouldDismiss(
         translation: CGFloat,
@@ -36,6 +32,14 @@ enum NowPlayingPresentationMetrics {
     ) -> Bool {
         translation < -miniPlayerExpandDistance
             || predictedTranslation < -miniPlayerExpandPrediction
+    }
+
+    static func shouldOpenLyrics(
+        translation: CGFloat,
+        predictedTranslation: CGFloat
+    ) -> Bool {
+        translation < -lyricsOpenDistance
+            || predictedTranslation < -lyricsOpenPrediction
     }
 
     /// The system can briefly report no accessory placement while it reparents
@@ -115,6 +119,7 @@ struct IOSNowPlayingPresentation<Content: View>: View {
         // The panels with text fields avoid the keyboard themselves. A keyboard
         // inset left behind by a rotation would otherwise lift the whole page.
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .persistentSystemOverlays(.hidden)
     }
 
     /// The zoom presentation (iOS 18+) closes by its own drag; before it the
@@ -126,7 +131,7 @@ struct IOSNowPlayingPresentation<Content: View>: View {
 
     private var indicator: some View {
         Capsule()
-            .fill(.white.opacity(UIDevice.current.userInterfaceIdiom == .pad ? 0.38 : 0.52))
+            .fill(.clear)
             .frame(width: UIDevice.current.userInterfaceIdiom == .pad ? 44 : NowPlayingPresentationMetrics.indicatorWidth,
                    height: NowPlayingPresentationMetrics.indicatorHeight)
             .padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? 1 : NowPlayingPresentationMetrics.indicatorTopSpacing)

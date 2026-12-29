@@ -52,7 +52,6 @@ struct ArtistDetailView: View {
                                   usesArtworkWash: true,
                                   ignoresTopSafeArea: usesPhoneHeader) {
                     profileHeader(artist)
-                    artistActions(artist)
                     if let recentAlbum {
                         SectionHeader(title: "最近专辑")
                             .padding(.horizontal, layout.contentInset)
@@ -317,36 +316,6 @@ struct ArtistDetailView: View {
         detailHeader(artist)
     }
 
-    private func artistActions(_ artist: ArtistSummary) -> some View {
-        PlaylistPrimaryActions(
-            isSaved: isFollowed,
-            canSave: provider.supports(.collectionArtists) && account.isLoggedIn(on: provider) && !isLoadingFollow,
-            canPlay: !hotSongs.isEmpty,
-            isSaving: isUpdatingFollow,
-            onToggleSaved: toggleFollow,
-            onPlayAll: {
-                player.play(tracks: hotSongs, source: .artist(artistID),
-                            context: .artist(id: artistID, name: artist.name))
-            },
-            onShufflePlay: {
-                player.playShuffled(tracks: hotSongs, source: .artist(artistID),
-                                    context: .artist(id: artistID, name: artist.name))
-            },
-            showsSaveInTrailingSlot: true,
-            saveAccessibilityLabel: isFollowed ? String(localized: "取消关注歌手") : String(localized: "关注歌手"),
-            saveAccessibilityIdentifier: "artistFollow"
-        ) {
-            Menu {
-                PlatformPageMenu(page: page(artist), replace: replaceDestination)
-                DownloadCollectionButton(tracks: hotSongs, owner: "artist:\(artistID)",
-                                         name: "\(artist.name) · 热门单曲", menuPresentation: true)
-            } label: { PlaylistMoreLabel() }
-            .preparesPlatforms(of: page(artist))
-            .accessibilityLabel("更多操作")
-            .accessibilityIdentifier("artistMoreActions")
-        }
-    }
-
     private func detailHeader(_ artist: ArtistSummary) -> some View {
         PlaylistDetailHero(
             artworkURL: artist.picUrl,
@@ -355,6 +324,7 @@ struct ArtistDetailView: View {
             avatarURL: nil,
             metadataText: catalogText(artist),
             circularArtwork: true, showsAvatar: false, fullBleedArtwork: true,
+            usesArtworkPalette: true,
             motionCoverURL: {
                 #if os(iOS)
                 return motionCoverEnabled ? motionCoverURL : nil
@@ -455,7 +425,7 @@ struct ArtistDetailView: View {
 
 private struct ArtistRecentAlbumCard: View {
     let album: AlbumSummary
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.detailArtworkPalette) private var palette
 
     var body: some View {
         NavigationLink(value: Destination.album(album.id)) {
@@ -468,26 +438,29 @@ private struct ArtistRecentAlbumCard: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                     Text(album.publishYear.isEmpty ? "最新发行" : album.publishYear)
                         .font(Theme.Typography.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.onBackgroundVariant)
                     Text(album.name)
                         .font(Theme.Typography.cardTitle)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(palette.onBackground)
                         .lineLimit(2)
                     Text(album.artistName)
                         .font(Theme.Typography.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.onBackgroundVariant)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.onBackgroundVariant)
             }
             .padding(Theme.Spacing.component)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(
+                palette.elevated.opacity(0.84),
+                in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(.white.opacity(colorScheme == .dark ? 0.12 : 0.35), lineWidth: 1)
+                    .stroke(palette.divider, lineWidth: 1)
             }
         }
         .buttonStyle(.plain)

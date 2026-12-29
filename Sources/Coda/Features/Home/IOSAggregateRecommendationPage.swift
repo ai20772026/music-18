@@ -209,7 +209,7 @@ private struct IOSProviderRecommendationCard: View {
             : .aggregate(.artists(provider))
         return NavigationLink(value: destination) {
             HStack {
-                Text("推荐歌手")
+                Text(provider.isBilibiliSearchProvider ? "推荐 UP 主" : "推荐歌手")
                     .font(Theme.Typography.secondary.weight(.semibold))
                 Spacer()
                 Image(systemName: "chevron.right")

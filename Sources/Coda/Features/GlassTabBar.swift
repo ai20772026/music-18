@@ -330,8 +330,7 @@ struct IOSMiniPlayerBar: View {
                     .transition(presentation.drawsBackground ? .identity : .opacity)
             }
         }
-        .padding(.leading, presentation.isInline ? 14 : 16)
-        .padding(.trailing, presentation.isInline ? 8 : 16)
+        .padding(.horizontal, presentation.isInline ? 8 : 12)
         .padding(.vertical, presentation.isInline ? 3 : 6)
         .frame(maxWidth: .infinity, maxHeight: presentation.drawsBackground ? .infinity : nil)
         .animation(nil, value: presentation.isInline)
@@ -389,12 +388,12 @@ struct IOSMiniPlayerBar: View {
     }
 
     private var artworkSize: CGFloat {
-        presentation.isInline ? 26 : 34
+        presentation.isInline ? 30 : 40
     }
 
-    /// 32pt hit area with a 18pt symbol so controls sit comfortably inside the capsule radius on iOS 16–27.
-    private let controlSize: CGFloat = 32
-    private let controlIconSize: CGFloat = 18
+    /// 36pt hit area with a `.title3`-sized (20pt) symbol.
+    private let controlSize: CGFloat = 36
+    private let controlIconSize: CGFloat = 20
 
     private var nowPlayingAccessibilityLabel: String {
         let title = player.currentTrack?.name ?? String(localized: "正在播放")

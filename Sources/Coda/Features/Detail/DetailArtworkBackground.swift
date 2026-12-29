@@ -5,60 +5,138 @@
 import SwiftUI
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import os
 
 // Keep async results reference-backed and scalar-aligned. SIMD3<Double> in
 // the SwiftUI task result triggers a task-allocation abort on device runtimes.
 final class DetailArtworkAssets: @unchecked Sendable {
-    let red: Double
-    let green: Double
-    let blue: Double
-    let darkRed: Double
-    let darkGreen: Double
-    let darkBlue: Double
+    let palette: DetailArtworkPalette
     let isDark: Bool
     let blurredImage: CGImage?
 
-    init(red: Double, green: Double, blue: Double,
-         darkRed: Double, darkGreen: Double, darkBlue: Double,
-         isDark: Bool, blurredImage: CGImage?) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.darkRed = darkRed
-        self.darkGreen = darkGreen
-        self.darkBlue = darkBlue
+    init(palette: DetailArtworkPalette, isDark: Bool, blurredImage: CGImage?) {
+        self.palette = palette
         self.isDark = isDark
         self.blurredImage = blurredImage
     }
 
     static func fallback(dark: Bool) -> DetailArtworkAssets {
-        let value = dark ? 0.11 : 0.88
-        return DetailArtworkAssets(red: value, green: value, blue: value,
-                                   darkRed: 0.11, darkGreen: 0.11, darkBlue: 0.11,
-                                   isDark: dark, blurredImage: nil)
+        DetailArtworkAssets(palette: .fallback(dark: dark), isDark: dark, blurredImage: nil)
     }
 
-    func effectiveDark(for systemScheme: ColorScheme) -> Bool {
-        systemScheme == .dark || isDark
+    var background: Color { palette.background }
+}
+
+struct DetailArtworkPalette: Equatable {
+    let background: Color
+    let wash: Color
+    let elevated: Color
+    let accent: Color
+    let onBackground: Color
+    let onBackgroundVariant: Color
+    let divider: Color
+
+    static func make(dominant: DetailArtworkRGB, vibrant: DetailArtworkRGB,
+                     edge: DetailArtworkRGB, dark: Bool) -> DetailArtworkPalette {
+        let background = dominant.replacing(
+            saturation: dark ? 0.20...0.62 : 0.14...0.50,
+            lightness: dark ? 0.13 : 0.91
+        )
+        let wash = edge.replacing(
+            saturation: dark ? 0.18...0.58 : 0.12...0.46,
+            lightness: dark ? 0.14...0.24 : 0.78...0.90
+        )
+        let elevated = dominant.replacing(
+            saturation: dark ? 0.20...0.62 : 0.14...0.50,
+            lightness: dark ? 0.22 : 0.83
+        )
+        let accent = vibrant.replacing(
+            saturation: 0.55...1,
+            lightness: dark ? 0.62...0.78 : 0.30...0.44
+        )
+        let secondary = dominant.replacing(
+            saturation: dark ? 0.22...0.50 : 0.22...0.55,
+            lightness: dark ? 0.80 : 0.34
+        )
+        return DetailArtworkPalette(
+            background: background,
+            wash: wash,
+            elevated: elevated,
+            accent: accent,
+            onBackground: dark ? .white : .black,
+            onBackgroundVariant: secondary,
+            divider: dark ? .white.opacity(0.12) : .black.opacity(0.10)
+        )
     }
 
-    func background(for systemScheme: ColorScheme) -> Color {
-        if systemScheme == .dark && !isDark {
-            return Color(.sRGB, red: darkRed, green: darkGreen, blue: darkBlue, opacity: 1)
+    static func fallback(dark: Bool) -> DetailArtworkPalette {
+        let neutral = DetailArtworkRGB(red: 0.5, green: 0.5, blue: 0.5)
+        return make(dominant: neutral, vibrant: neutral, edge: neutral, dark: dark)
+    }
+}
+
+private struct DetailArtworkPaletteEnvironmentKey: EnvironmentKey {
+    static let defaultValue = DetailArtworkPalette.fallback(dark: false)
+}
+
+extension EnvironmentValues {
+    var detailArtworkPalette: DetailArtworkPalette {
+        get { self[DetailArtworkPaletteEnvironmentKey.self] }
+        set { self[DetailArtworkPaletteEnvironmentKey.self] = newValue }
+    }
+}
+
+struct DetailArtworkRGB: Equatable {
+    let red: Double
+    let green: Double
+    let blue: Double
+
+    fileprivate func replacing(saturation range: ClosedRange<Double>, lightness: Double) -> Color {
+        replacing(saturation: range, lightness: lightness...lightness)
+    }
+
+    fileprivate func replacing(saturation saturationRange: ClosedRange<Double>,
+                               lightness lightnessRange: ClosedRange<Double>) -> Color {
+        let hue = hsl.hue
+        let sourceSaturation = hsl.saturation
+        let saturation = sourceSaturation < 0.12
+            ? sourceSaturation
+            : min(max(sourceSaturation, saturationRange.lowerBound), saturationRange.upperBound)
+        let lightness = min(max(hsl.lightness, lightnessRange.lowerBound), lightnessRange.upperBound)
+        let chroma = (1 - abs(2 * lightness - 1)) * saturation
+        let section = hue * 6
+        let intermediate = chroma * (1 - abs(section.truncatingRemainder(dividingBy: 2) - 1))
+        let offset = lightness - chroma / 2
+        let channels: (Double, Double, Double)
+        switch section {
+        case 0..<1: channels = (chroma, intermediate, 0)
+        case 1..<2: channels = (intermediate, chroma, 0)
+        case 2..<3: channels = (0, chroma, intermediate)
+        case 3..<4: channels = (0, intermediate, chroma)
+        case 4..<5: channels = (intermediate, 0, chroma)
+        default: channels = (chroma, 0, intermediate)
         }
-        return Color(.sRGB, red: red, green: green, blue: blue, opacity: 1)
+        return Color(red: channels.0 + offset, green: channels.1 + offset, blue: channels.2 + offset)
     }
 
-    func wash(for systemScheme: ColorScheme) -> Color {
-        let channels: (Double, Double, Double) = systemScheme == .dark && !isDark
-            ? (darkRed, darkGreen, darkBlue) : (red, green, blue)
-        let neutral = systemScheme == .dark ? 0.055 : 0.94
-        let blend = 0.78
-        return Color(.sRGB,
-                     red: channels.0 * blend + neutral * (1 - blend),
-                     green: channels.1 * blend + neutral * (1 - blend),
-                     blue: channels.2 * blend + neutral * (1 - blend),
-                     opacity: 1)
+    fileprivate var hsl: (hue: Double, saturation: Double, lightness: Double) {
+        let maximum = max(red, max(green, blue))
+        let minimum = min(red, min(green, blue))
+        let delta = maximum - minimum
+        let lightness = (maximum + minimum) / 2
+        guard delta > 0 else { return (0, 0, lightness) }
+        let saturation = delta / (1 - abs(2 * lightness - 1))
+        var hue: Double
+        if maximum == red {
+            hue = (green - blue) / delta
+        } else if maximum == green {
+            hue = (blue - red) / delta + 2
+        } else {
+            hue = (red - green) / delta + 4
+        }
+        hue = (hue / 6).truncatingRemainder(dividingBy: 1)
+        if hue < 0 { hue += 1 }
+        return (hue, saturation, lightness)
     }
 }
 
@@ -66,6 +144,7 @@ actor DetailArtworkProvider {
     static let shared = DetailArtworkProvider()
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Coda", category: "DetailArtwork")
     private final class Box: NSObject {
         let assets: DetailArtworkAssets
         init(_ assets: DetailArtworkAssets) { self.assets = assets }
@@ -162,6 +241,11 @@ actor DetailArtworkProvider {
             return nil
         }
         var image = CIImage(cgImage: cgImage)
+        let sourceExtent = image.extent
+        image = image.transformed(by: CGAffineTransform(
+            translationX: -sourceExtent.minX,
+            y: -sourceExtent.minY
+        ))
         let dimension = max(image.extent.width, image.extent.height)
         if dimension > 160 {
             let scale = CIFilter.lanczosScaleTransform()
@@ -170,26 +254,10 @@ actor DetailArtworkProvider {
             scale.aspectRatio = 1
             image = scale.outputImage ?? image
         }
-        let average = CIFilter.areaAverage()
-        average.inputImage = image
-        average.extent = image.extent
-        var pixel = [UInt8](repeating: 0, count: 4)
-        guard let averageImage = average.outputImage else { return nil }
-        context.render(averageImage, toBitmap: &pixel, rowBytes: 4,
-                       bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
-                       format: .RGBA8, colorSpace: colorSpace)
-        let red = Double(pixel[0]) / 255
-        let green = Double(pixel[1]) / 255
-        let blue = Double(pixel[2]) / 255
-        let luminance = red * 0.2126 + green * 0.7152 + blue * 0.0722
-        let isDark = luminance < 0.52
-        let sourceWeight = isDark ? 0.38 : 0.30
-        let neutral = isDark ? 0.055 * 0.62 : 0.94 * 0.70
-        let darkScale = luminance > 0.32 ? (0.32 / luminance) : 1.0
-        let darkNeutral = 0.055 * 0.62
-        let darkRed = red * darkScale * 0.38 + darkNeutral
-        let darkGreen = green * darkScale * 0.38 + darkNeutral
-        let darkBlue = blue * darkScale * 0.38 + darkNeutral
+        guard let samples = samplePalette(from: image) else {
+            logger.error("Artwork palette extraction could not sample image pixels")
+            return nil
+        }
         let blur = CIFilter.gaussianBlur()
         blur.inputImage = image.clampedToExtent()
         blur.radius = 18
@@ -197,16 +265,112 @@ actor DetailArtworkProvider {
             context.createCGImage($0.cropped(to: image.extent.integral), from: image.extent.integral,
                                   format: .RGBA8, colorSpace: colorSpace)
         }
-        let assets = DetailArtworkAssets(red: red * sourceWeight + neutral,
-                                         green: green * sourceWeight + neutral,
-                                         blue: blue * sourceWeight + neutral,
-                                         darkRed: darkRed,
-                                         darkGreen: darkGreen,
-                                         darkBlue: darkBlue,
-                                         isDark: isDark, blurredImage: blurred)
+        let palette = DetailArtworkPalette.make(
+            dominant: samples.dominant,
+            vibrant: samples.vibrant,
+            edge: samples.edge,
+            dark: samples.isDark
+        )
+        let assets = DetailArtworkAssets(palette: palette, isDark: samples.isDark, blurredImage: blurred)
         cache.setObject(Box(assets), forKey: url as NSURL,
                         cost: blurred.map { $0.width * $0.height * 4 } ?? 0)
         return assets
+    }
+
+    private func samplePalette(from image: CIImage) -> (
+        dominant: DetailArtworkRGB,
+        vibrant: DetailArtworkRGB,
+        edge: DetailArtworkRGB,
+        isDark: Bool
+    )? {
+        let width = 64
+        let height = 64
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let thumbnail = image
+            .transformed(by: CGAffineTransform(
+                scaleX: CGFloat(width) / image.extent.width,
+                y: CGFloat(height) / image.extent.height
+            ))
+            .cropped(to: bounds)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        context.render(thumbnail, toBitmap: &pixels, rowBytes: width * 4,
+                       bounds: bounds, format: .RGBA8, colorSpace: colorSpace)
+
+        struct Bucket {
+            var count = 0
+            var red = 0.0
+            var green = 0.0
+            var blue = 0.0
+
+            var color: DetailArtworkRGB {
+                let count = Double(count)
+                return DetailArtworkRGB(red: red / count, green: green / count, blue: blue / count)
+            }
+        }
+
+        var buckets: [Int: Bucket] = [:]
+        var edgeRed = 0.0
+        var edgeGreen = 0.0
+        var edgeBlue = 0.0
+        var edgeCount = 0
+        var luminance = 0.0
+        var pixelCount = 0
+        let edgeStart = Int(Double(height) * 0.82)
+
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let alpha = Double(pixels[offset + 3]) / 255
+                guard alpha > 0.1 else { continue }
+                let red = min(max(Double(pixels[offset]) / 255, 0), 1)
+                let green = min(max(Double(pixels[offset + 1]) / 255, 0), 1)
+                let blue = min(max(Double(pixels[offset + 2]) / 255, 0), 1)
+                let key = (Int(red * 31) << 10) | (Int(green * 31) << 5) | Int(blue * 31)
+                var bucket = buckets[key, default: Bucket()]
+                bucket.count += 1
+                bucket.red += red
+                bucket.green += green
+                bucket.blue += blue
+                buckets[key] = bucket
+
+                luminance += Self.relativeLuminance(red, green, blue)
+                pixelCount += 1
+                if y >= edgeStart {
+                    edgeRed += red
+                    edgeGreen += green
+                    edgeBlue += blue
+                    edgeCount += 1
+                }
+            }
+        }
+
+        guard let dominantBucket = buckets.values.max(by: { $0.count < $1.count }),
+              pixelCount > 0, edgeCount > 0 else { return nil }
+        let vibrantBucket = buckets.values
+            .filter { Self.saturation($0.color) >= 0.12 }
+            .max {
+                Self.saturation($0.color) * sqrt(Double($0.count))
+                    < Self.saturation($1.color) * sqrt(Double($1.count))
+            } ?? dominantBucket
+        return (
+            dominantBucket.color,
+            vibrantBucket.color,
+            DetailArtworkRGB(red: edgeRed / Double(edgeCount),
+                             green: edgeGreen / Double(edgeCount),
+                             blue: edgeBlue / Double(edgeCount)),
+            luminance / Double(pixelCount) < 0.52
+        )
+    }
+
+    private static func saturation(_ color: DetailArtworkRGB) -> Double {
+        color.hsl.saturation
+    }
+
+    private static func relativeLuminance(_ red: Double, _ green: Double, _ blue: Double) -> Double {
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 }
 
@@ -235,12 +399,11 @@ struct DetailArtworkBackground: ViewModifier {
     }
 
     private var resolvedForegroundScheme: ColorScheme {
-        if systemScheme == .dark { return .dark }
         return foregroundScheme ?? systemScheme
     }
 
     private func pageColor(_ assets: DetailArtworkAssets) -> Color {
-        usesArtworkWash ? assets.wash(for: systemScheme) : assets.background(for: systemScheme)
+        usesArtworkWash ? assets.palette.wash : assets.background
     }
 
     func body(content: Content) -> some View {
@@ -250,7 +413,7 @@ struct DetailArtworkBackground: ViewModifier {
                     GeometryReader { geometry in
                         ZStack {
                             // Keep the base opaque while complete background layers dissolve.
-                            DetailArtworkAssets.fallback(dark: systemScheme == .dark).background(for: systemScheme)
+                            DetailArtworkAssets.fallback(dark: systemScheme == .dark).background
                             artworkLayer(palette, size: geometry.size)
                                 .id(backgroundID)
                                 // Keep outgoing layers opaque until the incoming layer
@@ -270,6 +433,7 @@ struct DetailArtworkBackground: ViewModifier {
             }
             .preference(key: AppPageBackgroundKey.self,
                         value: usesArtworkBackground ? pageColor(palette) : nil)
+            .environment(\.detailArtworkPalette, palette.palette)
             .environment(\.colorScheme, usesArtworkBackground ? resolvedForegroundScheme : systemScheme)
             #if os(iOS)
             .modifier(LegacyBarColorScheme(scheme: usesArtworkBackground ? resolvedForegroundScheme : systemScheme))
@@ -302,22 +466,14 @@ struct DetailArtworkBackground: ViewModifier {
     }
 
     private func artworkLayer(_ palette: DetailArtworkAssets, size: CGSize) -> some View {
-        let isDark = palette.effectiveDark(for: systemScheme)
-        let isDimmedLightCover = systemScheme == .dark && !palette.isDark
         return ZStack {
             pageColor(palette)
             if let image = palette.blurredImage {
                 Image(decorative: image, scale: 1)
                     .resizable().scaledToFill()
                     .frame(width: size.width, height: size.height)
-                    .opacity(isDimmedLightCover ? 0.08 : 0.22)
+                    .opacity(0.22)
             }
-            LinearGradient(colors: isDimmedLightCover
-                ? [.black.opacity(0.22), .black.opacity(0.42), .black.opacity(0.58)]
-                : (isDark
-                    ? [.black.opacity(0.08), .black.opacity(0.24), .black.opacity(0.40)]
-                    : [.white.opacity(0.06), .white.opacity(0.16), .white.opacity(0.30)]),
-                startPoint: .top, endPoint: .bottom)
         }
         .frame(width: size.width, height: size.height)
         .clipped()

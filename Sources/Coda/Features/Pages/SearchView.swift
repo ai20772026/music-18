@@ -10,11 +10,11 @@ extension MusicProvider {
 @MainActor
 final class SearchViewModel: ObservableObject {
     enum Tab: String, CaseIterable, Identifiable {
-        case all = "综合"
+        case all = "全部"
         case songs = "单曲"
-        case artists = "歌手"
-        case albums = "专辑"
         case playlists = "歌单"
+        case albums = "专辑"
+        case artists = "歌手"
 
         var id: String { rawValue }
     }
@@ -394,10 +394,8 @@ struct SearchView: View {
         #endif
         .appTabRootNavigationTitle(String(localized: "搜索"))
         .onChange(of: searchableProviders) { session.platformsChanged(to: $0) }
-        .onChange(of: session.scope) { _ in
-            let model = activeSearchModel
-            if !activeSearchTabs.contains(model.tab) { model.tab = .all }
-        }
+        .onAppear(perform: normalizeActiveSearchTab)
+        .onChange(of: session.scope) { _ in normalizeActiveSearchTab() }
         .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(suggestionsEnabled):\(searchText)") {
             searchKeywords = []
             let provider = MusicProviderContext.shared.current
@@ -560,8 +558,9 @@ struct SearchView: View {
                 #endif
                 if !searchableProviders.isEmpty { scopePicker }
                 SearchTabPicker(model: activeSearchModel, selectedColor: activeSearchColor,
-                                tabs: activeSearchTabs)
-                if suggestionsEnabled, MusicProviderContext.shared.current.supports(.searchSuggestions) {
+                                tabs: activeSearchTabs, isBilibiliSearch: isBilibiliSearch)
+                if !isBilibiliSearch, suggestionsEnabled,
+                   MusicProviderContext.shared.current.supports(.searchSuggestions) {
                     keywordChips
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("searchKeywordChips")
@@ -712,6 +711,12 @@ struct SearchView: View {
         session.model(aggregating: !searchableProviders.isEmpty || session.scope != .all)
     }
 
+    private func normalizeActiveSearchTab() {
+        let model = activeSearchModel
+        guard !activeSearchTabs.contains(model.tab) else { return }
+        model.tab = activeSearchTabs.first ?? .all
+    }
+
     private var activeSearchProviders: [MusicProvider] {
         if case .platform(let provider) = session.scope {
             return [provider]
@@ -720,13 +725,21 @@ struct SearchView: View {
     }
 
     private var activeSearchTabs: [SearchViewModel.Tab] {
-        SearchViewModel.Tab.allCases.filter { tab in
+        if isBilibiliSearch, let provider = activeSearchProviders.first {
+            return [.songs, .artists].filter { SearchViewModel.supports($0, provider: provider) }
+        }
+        return SearchViewModel.Tab.allCases.filter { tab in
             guard tab != .all else { return true }
             if activeSearchProviders.isEmpty {
                 return SearchViewModel.supports(tab, provider: MusicProviderContext.shared.current)
             }
             return activeSearchProviders.contains { SearchViewModel.supports(tab, provider: $0) }
         }
+    }
+
+    private var isBilibiliSearch: Bool {
+        guard case .platform(let provider) = session.scope else { return false }
+        return provider.isBilibiliSearchProvider
     }
 
     private var activeSearchColor: Color {
@@ -762,12 +775,13 @@ private struct SearchTabPicker: View {
     @ObservedObject var model: SearchViewModel
     let selectedColor: Color
     let tabs: [SearchViewModel.Tab]
+    var isBilibiliSearch = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Spacing.small) {
                 ForEach(tabs) { tab in
-                    SearchOptionChip(title: tab.rawValue, selected: model.tab == tab,
+                    SearchOptionChip(title: title(for: tab), selected: model.tab == tab,
                                      color: selectedColor) {
                         model.tab = tab
                     }
@@ -777,6 +791,15 @@ private struct SearchTabPicker: View {
         }
         .accessibilityIdentifier("searchResultCategoryPicker")
         .aboveHorizontalScroller()
+    }
+
+    private func title(for tab: SearchViewModel.Tab) -> String {
+        guard isBilibiliSearch else { return tab.rawValue }
+        switch tab {
+        case .songs: return "视频"
+        case .artists: return "UP 主"
+        default: return tab.rawValue
+        }
     }
 }
 

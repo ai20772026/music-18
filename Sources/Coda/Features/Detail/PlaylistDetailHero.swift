@@ -20,6 +20,7 @@ struct PlaylistHeader<Actions: View>: View {
     var searchPlaceholder: String = String(localized: "在歌单中搜索")
     var isLoading = false
     var fullBleedArtwork = false
+    var usesArtworkPalette = false
     var motionCoverURL: URL? = nil
     var showsInlineSearch = true
     @ViewBuilder var actions: () -> Actions
@@ -63,6 +64,7 @@ struct PlaylistHeader<Actions: View>: View {
                                                subtitle: subtitle, subtitleDestination: subtitleDestination, avatarURL: avatarURL,
                                                metadataText: metadataText, isLoading: isLoading,
                                                fullBleedArtwork: fullBleedArtwork,
+                                               usesArtworkPalette: usesArtworkPalette,
                                                motionCoverURL: motionCoverURL,
                                                bottomPadding: 0, actions: actions)
                     }
@@ -274,11 +276,13 @@ struct PlaylistDetailHero<Actions: View>: View {
     var showsAvatar = true
     var isLoading = false
     var fullBleedArtwork = false
+    var usesArtworkPalette = false
     var motionCoverURL: URL? = nil
     var bottomPadding: CGFloat = Theme.Spacing.small
     @ViewBuilder var actions: () -> Actions
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.detailArtworkPalette) private var artworkPalette
     @State private var availableWidth: CGFloat = 320
     #if os(iOS)
     @State private var motionVideoReady = false
@@ -332,7 +336,20 @@ struct PlaylistDetailHero<Actions: View>: View {
                 .frame(width: coverWidth, height: coverHeight, alignment: .top)
                 .clipped()
                 .overlay(alignment: .bottom) {
-                    if colorScheme == .dark {
+                    if usesArtworkPalette {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.45),
+                                .init(color: artworkPalette.wash.opacity(0.30), location: 0.65),
+                                .init(color: artworkPalette.wash.opacity(0.72), location: 0.82),
+                                .init(color: artworkPalette.wash.opacity(0.95), location: 0.94),
+                                .init(color: artworkPalette.wash, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .frame(height: coverHeight)
+                    } else if colorScheme == .dark {
                         LinearGradient(
                             stops: [
                                 .init(color: .clear, location: 0.0),
@@ -454,6 +471,14 @@ struct PlaylistDetailHero<Actions: View>: View {
         colorScheme == .dark ? Color.black.opacity(0.65) : Color.white.opacity(0.8)
     }
 
+    private var heroPrimaryForeground: Color {
+        usesArtworkPalette ? artworkPalette.onBackground : .primary
+    }
+
+    private var heroSecondaryForeground: Color {
+        usesArtworkPalette ? artworkPalette.onBackgroundVariant : .secondary
+    }
+
     private var heroTitleBlock: some View {
         Group {
             if isLoading {
@@ -462,9 +487,11 @@ struct PlaylistDetailHero<Actions: View>: View {
             } else {
                 Text(title)
                     .font(Theme.Typography.detailTitle)
+                    .foregroundStyle(heroPrimaryForeground)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                    .shadow(color: fullBleedArtwork ? heroTitleShadowColor : .clear, radius: 8, x: 0, y: 2)
+                    .shadow(color: fullBleedArtwork && !usesArtworkPalette ? heroTitleShadowColor : .clear,
+                            radius: 8, x: 0, y: 2)
                     .accessibilityAddTraits(.isHeader)
             }
         }
@@ -496,8 +523,10 @@ struct PlaylistDetailHero<Actions: View>: View {
             } else {
                 Text(subtitle)
                     .font(Theme.Typography.secondary)
+                    .foregroundStyle(heroSecondaryForeground)
                     .lineLimit(1)
-                    .shadow(color: fullBleedArtwork ? heroTitleShadowColor : .clear, radius: 6, x: 0, y: 1)
+                    .shadow(color: fullBleedArtwork && !usesArtworkPalette ? heroTitleShadowColor : .clear,
+                            radius: 6, x: 0, y: 1)
             }
         }
         .contentShape(Rectangle())
@@ -521,7 +550,7 @@ struct PlaylistDetailHero<Actions: View>: View {
             } else {
                 Text(metadataText)
                     .font(Theme.Typography.secondary.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(heroSecondaryForeground)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
