@@ -177,7 +177,7 @@ struct ExploreView: View {
     }
 }
 
-private struct ProviderBilibiliChartsView: View {
+struct ProviderBilibiliChartsView: View {
     let provider: MusicProvider
 
     private let chartSearches = [
