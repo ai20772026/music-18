@@ -177,10 +177,6 @@ private struct IOSProviderRecommendationCard: View {
                 }
             }
 
-            if provider.supports(.topArtists) ||
-                (provider.isBilibiliSearchProvider && provider.supports(.searchArtists)) {
-                recommendedArtistsEntry
-            }
         }
         .padding(Theme.Spacing.component)
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -197,32 +193,6 @@ private struct IOSProviderRecommendationCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recommendation-provider-\(provider.rawValue)")
-    }
-
-    private var recommendedArtistsEntry: some View {
-        let destination: Destination = provider.isBilibiliSearchProvider
-            ? .searchKind(SearchKindRoute(
-                query: "推荐音乐UP主",
-                kind: .artists,
-                source: .platform(provider)
-            ))
-            : .aggregate(.artists(provider))
-        return NavigationLink(value: destination) {
-            HStack {
-                Text(provider.isBilibiliSearchProvider ? "推荐 UP 主" : "推荐歌手")
-                    .font(Theme.Typography.secondary.weight(.semibold))
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
-            .padding(.horizontal, Theme.Spacing.small)
-            .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.standard))
-        }
-        .buttonStyle(.cardPress)
-        .accessibilityLabel("\(provider.name)推荐歌手")
-        .accessibilityIdentifier("recommendation-artists-\(provider.rawValue)")
     }
 
     private func option(_ feature: AggregateFeature) -> some View {

@@ -10,6 +10,7 @@ struct ExploreView: View {
     var body: some View {
         ScenePreservingScrollView {
             LazyVStack(alignment: .leading, spacing: HomeLayout.sectionSpacing) {
+                AppTabRootTitleHeader(pageGapBelow: HomeLayout.sectionSpacing + 8)
                 ForEach(providers) { provider in
                     providerSection(provider)
                 }
@@ -24,7 +25,10 @@ struct ExploreView: View {
                 PlayerClearanceSpacer()
             }
             .padding(.horizontal, phoneLayout.contentInset)
+            .pageHeaderTopPadding(phoneLayout.contentInset)
+            .appTabRootTitleLift(pageTopPadding: phoneLayout.contentInset)
         }
+        .appTabRootNavigationTitle(String(localized: "探索"))
     }
 
     private func providerSection(_ provider: MusicProvider) -> some View {
@@ -96,11 +100,13 @@ struct ExploreView: View {
                         ))
                     )
                 }
-                browseCard(
-                    "其他歌单",
-                    icon: "music.note.list",
-                    destination: .providerPlaylistCategories(provider)
-                )
+                if provider.supports(.searchPlaylists) || canSearchVideos {
+                    browseCard(
+                        "其他歌单",
+                        icon: "music.note.list",
+                        destination: .providerPlaylistCategories(provider)
+                    )
+                }
                 if provider.supports(.toplists) {
                     browseCard("排行榜", icon: "chart.bar", destination: .providerToplists(provider))
                 } else if canSearchVideos {
@@ -152,7 +158,7 @@ struct ExploreView: View {
             .padding(.horizontal, Theme.Spacing.component)
             .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.cardPress)
+        .buttonStyle(.plain)
     }
 }
 

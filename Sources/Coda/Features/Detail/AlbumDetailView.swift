@@ -16,7 +16,7 @@ struct AlbumDetailView: View {
     @State private var authentication: String?
     @State private var filter = ""
     @State private var searchFocused = false
-    @State private var showSearch = false
+    @State private var isSearchPresented = false
     @State private var isSubscribing = false
     #if os(iOS)
     @State private var motionCoverURL: URL?
@@ -26,22 +26,36 @@ struct AlbumDetailView: View {
     @ObservedObject private var downloads = DownloadManager.shared
 
     private let player = PlayerService.shared
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var account: AccountStore
     @ObservedObject private var localFavorites = LocalFavoritesStore.shared
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.replaceDestination) private var replaceDestination
 
     private var isCompact: Bool { phoneLayout.isEnabled }
 
     var phoneLayout = PhonePageLayout()
     private var usesPlaylistStyle: Bool { phoneLayout.isEnabled }
+    private var usesArtworkHero: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
     #if os(iOS)
     private var motionCoverEnabled: Bool {
         UIDevice.current.userInterfaceIdiom == .phone && usesPlaylistStyle
             && settings.motionCoverEnabled && settings.detailMotionCoversEnabled && !settings.lowPowerMode && !reduceMotion
     }
     #endif
+    private var detailMotionCoverURL: URL? {
+        #if os(iOS)
+        return motionCoverEnabled ? motionCoverURL : nil
+        #else
+        return nil
+        #endif
+    }
 
     private var displayedTracks: [Track] {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,6 +108,9 @@ struct AlbumDetailView: View {
         }
         .phoneCoverFlow(title: album?.name ?? "", tracks: displayedTracks, isLoading: isLoading && errorMessage == nil, cover: album?.picUrl, source: .album(albumID),
                         context: album.map { .album(id: albumID, name: $0.name) })
+        #if os(iOS)
+        .navigationBarBackButtonHidden(usesPlaylistStyle)
+        #endif
         .onAppear {
             RecentCollectionHistory.shared.rememberCover(kind: .album, id: albumID, coverURL: album?.picUrl)
         }
@@ -124,6 +141,18 @@ struct AlbumDetailView: View {
             }
         }
         .toolbar {
+            #if os(iOS)
+            if usesPlaylistStyle {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { dismiss() } label: {
+                        DetailNavigationGlassIcon(systemName: "chevron.backward")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回")
+                    .accessibilityIdentifier("albumBack")
+                }
+            }
+            #endif
             if errorMessage != nil, downloads.network.connected, album != nil || savedCollectionID != nil {
                 ToolbarItem(placement: .primaryAction) {
                     Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
@@ -202,33 +231,31 @@ struct AlbumDetailView: View {
                 }
             }
         }
-        #if os(iOS)
-        .environment(\.hidesTopScrollEdgeGlass, usesPlaylistStyle)
-        .ignoresSafeArea(edges: usesPlaylistStyle ? .top : [])
-        #endif
         .loadingCrossfade(album == nil && isLoading)
         .modifier(DetailArtworkBackground(artworkURL: album?.picUrl, usesArtworkWash: true))
         .musicLibraryNavigationTitle(album?.name ?? String(localized: "专辑"), enabled: true)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
-        .modifier(DetailSearchOverlayModifier(enabled: usesPlaylistStyle, isPresented: $showSearch, text: $filter, prompt: String(localized: "在专辑中搜索")))
         .toolbar {
-            if usesPlaylistStyle, let album {
+            if let album {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: toggleAlbumSearch) {
+                        DetailNavigationGlassIcon(
+                            systemName: isSearchPresented ? "xmark" : "magnifyingglass"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isSearchPresented ? "关闭搜索" : "搜索专辑歌曲")
+                    .accessibilityIdentifier("albumSearchToggle")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                                showSearch = true
-                            }
-                        } label: {
-                            Label("在专辑中搜索", systemImage: "magnifyingglass")
-                        }
                         albumMoreMenuItems(album)
                     } label: {
-                        Image(systemName: "ellipsis")
+                        DetailNavigationGlassIcon(systemName: "ellipsis")
                     }
-                    .tint(.primary)
+                    .buttonStyle(.plain)
                     .preparesPlatforms(of: page(album))
                     .accessibilityLabel("更多操作")
                     .accessibilityIdentifier("albumMoreActions")
@@ -308,79 +335,188 @@ struct AlbumDetailView: View {
 
     @ViewBuilder
     private func albumHeader(_ album: AlbumDetail) -> some View {
-        PlaylistHeader(
-            artworkURL: album.picUrl, title: album.name,
-            subtitle: album.artist?.name ?? String(localized: "专辑"),
-            subtitleDestination: album.artist.map { .artist($0.id) },
-            avatarURL: album.artist?.picUrl,
-            metadataText: album.publishTime > 0 ? "\(tracks.count) 首歌曲 · \(totalDuration) · \(Formatters.date(fromMS: album.publishTime))" : "\(tracks.count) 首歌曲 · \(totalDuration)",
-            filter: $filter, searchFocused: $searchFocused,
-            searchPlaceholder: String(localized: "在专辑中搜索"),
-            fullBleedArtwork: usesPlaylistStyle,
-            usesArtworkPalette: usesPlaylistStyle,
-            motionCoverURL: {
-                #if os(iOS)
-                return motionCoverEnabled ? motionCoverURL : nil
-                #else
-                return nil
-                #endif
-            }(),
-            showsInlineSearch: !usesPlaylistStyle
-        ) {
-            let canCloudSave = provider.supports(.collectionAlbums) && account.isLoggedIn(on: provider)
-            let isSavedState = isSubscribed || localFavorites.isSaved(kind: .album, id: albumID)
-            PlaylistPrimaryActions(
-                isSaved: isSavedState, canSave: !isLoading,
-                canPlay: !displayedTracks.isEmpty, isSaving: isSubscribing,
-                onToggleSaved: toggleSubscribe,
-                onPlayAll: {
-                    player.play(tracks: displayedTracks, source: .album(albumID),
-                                context: .album(id: albumID, name: album.name))
-                    RecentCollectionHistory.shared.updateCover(kind: .album, id: albumID, coverURL: album.picUrl)
-                },
-                onShufflePlay: {
-                    player.playShuffled(tracks: displayedTracks, source: .album(albumID),
-                                        context: .album(id: albumID, name: album.name))
-                    RecentCollectionHistory.shared.updateCover(kind: .album, id: albumID, coverURL: album.picUrl)
-                },
-                showsSaveInTrailingSlot: true,
-                saveAccessibilityLabel: isSavedState ? String(localized: "取消收藏专辑") : (canCloudSave ? String(localized: "收藏专辑") : String(localized: "本地收藏专辑")),
-                saveAccessibilityIdentifier: "albumSubscribe"
-            ) {
-                Menu {
-                    #if os(iOS)
-                    if usesPlaylistStyle {
-                        Button {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                                showSearch = true
-                            }
-                        } label: {
-                            Label("在专辑中搜索", systemImage: "magnifyingglass")
-                        }
+        if usesArtworkHero {
+            VStack(spacing: Theme.Spacing.component) {
+                DetailArtworkHero(
+                    artworkURL: album.picUrl,
+                    motionCoverURL: detailMotionCoverURL,
+                    usesArtworkWash: true,
+                    artworkPixelSize: 1536,
+                    bottomFadeHeight: 112
+                ) { palette, colorScheme in
+                    VStack(spacing: 4) {
+                        Text(album.name)
+                            .font(.system(size: 36, weight: .bold))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.72)
+                            .shadow(color: colorScheme == .dark ? .black.opacity(0.30) : .white.opacity(0.20),
+                                    radius: 12, y: 2)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(album.artist?.name ?? String(localized: "专辑"))
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .foregroundStyle(palette.onBackgroundVariant)
+                        Text(albumMetadata(album))
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundStyle(palette.onBackgroundVariant)
                     }
-                    #endif
-                    albumMoreMenuItems(album)
-                } label: { PlaylistMoreLabel() }
-                .tint(.primary)
-                .preparesPlatforms(of: page(album))
-                .accessibilityLabel("更多操作")
-                .accessibilityIdentifier("albumMoreActions")
+                    .foregroundStyle(palette.onBackground)
+                }
+                .multilineTextAlignment(.center)
+                .animation(.easeInOut(duration: 0.4), value: detailMotionCoverURL)
+
+                if isSearchPresented {
+                    PlaylistSearchBar(
+                        text: $filter,
+                        isFocused: $searchFocused,
+                        placeholder: String(localized: "在专辑中搜索")
+                    )
+                    .padding(.horizontal, phoneLayout.contentInset)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                albumActionRow(album)
+            }
+            .sheet(isPresented: $showFullDescription) {
+                albumDescriptionSheet(album)
+            }
+        } else {
+            PlaylistHeader(
+                artworkURL: album.picUrl, title: album.name,
+                subtitle: album.artist?.name ?? String(localized: "专辑"),
+                subtitleDestination: album.artist.map { .artist($0.id) },
+                avatarURL: album.artist?.picUrl,
+                metadataText: albumMetadata(album),
+                filter: $filter, searchFocused: $searchFocused,
+                searchPlaceholder: String(localized: "在专辑中搜索"),
+                showsInlineSearch: true
+            ) {
+                let canCloudSave = provider.supports(.collectionAlbums) && account.isLoggedIn(on: provider)
+                let isSavedState = isSubscribed || localFavorites.isSaved(kind: .album, id: albumID)
+                PlaylistPrimaryActions(
+                    isSaved: isSavedState, canSave: !isLoading,
+                    canPlay: !displayedTracks.isEmpty, isSaving: isSubscribing,
+                    onToggleSaved: toggleSubscribe,
+                    onPlayAll: {
+                        player.play(tracks: displayedTracks, source: .album(albumID),
+                                    context: .album(id: albumID, name: album.name))
+                        RecentCollectionHistory.shared.updateCover(kind: .album, id: albumID, coverURL: album.picUrl)
+                    },
+                    onShufflePlay: {
+                        player.playShuffled(tracks: displayedTracks, source: .album(albumID),
+                                            context: .album(id: albumID, name: album.name))
+                        RecentCollectionHistory.shared.updateCover(kind: .album, id: albumID, coverURL: album.picUrl)
+                    },
+                    showsSaveInTrailingSlot: true,
+                    saveAccessibilityLabel: isSavedState ? String(localized: "取消收藏专辑") : (canCloudSave ? String(localized: "收藏专辑") : String(localized: "本地收藏专辑")),
+                    saveAccessibilityIdentifier: "albumSubscribe"
+                ) {
+                    Menu {
+                        albumMoreMenuItems(album)
+                    } label: { PlaylistMoreLabel() }
+                    .tint(.primary)
+                    .preparesPlatforms(of: page(album))
+                    .accessibilityLabel("更多操作")
+                    .accessibilityIdentifier("albumMoreActions")
+                }
+            }
+            .sheet(isPresented: $showFullDescription) {
+                albumDescriptionSheet(album)
             }
         }
-        .sheet(isPresented: $showFullDescription) {
-            NavigationStack {
-                ScenePreservingScrollView {
-                    Text(album.description ?? "").padding(Theme.Spacing.phonePage)
+    }
+
+    private func albumDescriptionSheet(_ album: AlbumDetail) -> some View {
+        NavigationStack {
+            ScenePreservingScrollView {
+                Text(album.description ?? "").padding(Theme.Spacing.phonePage)
+            }
+            .navigationTitle("专辑简介")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showFullDescription = false }
                 }
-                .navigationTitle("专辑简介")
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("完成") { showFullDescription = false }
-                    }
-                }
+            }
+        }
+    }
+
+    private func albumMetadata(_ album: AlbumDetail) -> String {
+        let trackSummary = "\(tracks.count) 首歌曲 · \(totalDuration)"
+        guard album.publishTime > 0 else { return trackSummary }
+        return "\(trackSummary) · \(Formatters.date(fromMS: album.publishTime))"
+    }
+
+    private func albumActionRow(_ album: AlbumDetail) -> some View {
+        let isSavedState = isSubscribed || localFavorites.isSaved(kind: .album, id: albumID)
+        let canCloudSave = provider.supports(.collectionAlbums) && account.isLoggedIn(on: provider)
+
+        return HStack(spacing: Theme.Spacing.small) {
+            Button {
+                player.playShuffled(tracks: displayedTracks, source: .album(albumID),
+                                    context: .album(id: albumID, name: album.name))
+                RecentCollectionHistory.shared.updateCover(kind: .album, id: albumID, coverURL: album.picUrl)
+            } label: {
+                albumActionIcon("shuffle")
+            }
+            .disabled(displayedTracks.isEmpty)
+            .accessibilityLabel("随机播放专辑")
+            .accessibilityIdentifier("albumShuffle")
+
+            Button {
+                player.play(tracks: displayedTracks, source: .album(albumID),
+                            context: .album(id: albumID, name: album.name))
+                RecentCollectionHistory.shared.updateCover(kind: .album, id: albumID, coverURL: album.picUrl)
+            } label: {
+                Label("播放", systemImage: "play.fill")
+                    .font(Theme.Typography.cardTitle)
+                    .frame(minWidth: 100, maxWidth: .infinity)
+                    .frame(height: 52)
+                    .foregroundStyle(.black)
+                    .background(.white, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(displayedTracks.isEmpty)
+            .accessibilityIdentifier("albumPlay")
+
+            Button(action: toggleSubscribe) {
+                CollectionStarIcon(isSelected: isSavedState)
+                    .font(.title2.weight(.semibold))
+                    .frame(width: 52, height: 52)
+                    .compatGlass(interactive: true, in: Circle())
+                    .overlay(Circle().stroke(.primary.opacity(0.12), lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isLoading || isSubscribing)
+            .accessibilityLabel(isSavedState ? String(localized: "取消收藏专辑")
+                : (canCloudSave ? String(localized: "收藏专辑") : String(localized: "本地收藏专辑")))
+            .accessibilityIdentifier("albumSubscribe")
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 380)
+        .padding(.horizontal, phoneLayout.contentInset)
+    }
+
+    private func albumActionIcon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(.title2.weight(.semibold))
+            .frame(width: 52, height: 52)
+            .compatGlass(interactive: true, in: Circle())
+            .overlay(Circle().stroke(.primary.opacity(0.12), lineWidth: 1))
+            .contentShape(Circle())
+    }
+
+    private func toggleAlbumSearch() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isSearchPresented.toggle()
+            searchFocused = isSearchPresented
+            if !isSearchPresented {
+                filter = ""
             }
         }
     }

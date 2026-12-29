@@ -49,9 +49,9 @@ struct ArtistDetailView: View {
 #if os(iOS)
             if let artist {
                 ProfileDetailPage(artworkBackdropURL: artist.picUrl, usesArtworkBackdrop: true,
-                                  usesArtworkWash: true,
-                                  ignoresTopSafeArea: usesPhoneHeader) {
+                                  usesArtworkWash: true) {
                     profileHeader(artist)
+                    artistActions(artist)
                     if let recentAlbum {
                         SectionHeader(title: "最近专辑")
                             .padding(.horizontal, layout.contentInset)
@@ -145,16 +145,12 @@ struct ArtistDetailView: View {
 #if os(macOS)
         .modifier(DetailArtworkBackground(artworkURL: artist?.picUrl))
 #endif
-#if os(iOS)
-        .environment(\.hidesTopScrollEdgeGlass, usesPhoneHeader)
-        .ignoresSafeArea(edges: usesPhoneHeader ? .top : [])
-#endif
         .loadingCrossfade(artist == nil && isLoading)
         .musicLibraryNavigationTitle(artist?.name ?? String(localized: "歌手"), enabled: true)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if usesPhoneHeader, let artist {
+            if let artist {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         PlatformPageMenu(page: page(artist), replace: replaceDestination)
@@ -316,7 +312,46 @@ struct ArtistDetailView: View {
         detailHeader(artist)
     }
 
+    @ViewBuilder
     private func detailHeader(_ artist: ArtistSummary) -> some View {
+        #if os(iOS)
+        DetailArtworkHero(
+            artworkURL: artist.picUrl,
+            motionCoverURL: motionCoverEnabled ? motionCoverURL : nil,
+            usesArtworkWash: true,
+            artworkPixelSize: 4096,
+            bottomFadeHeight: 112
+        ) { palette, colorScheme in
+            VStack(spacing: 4) {
+                Text(artist.name)
+                    .font(.system(size: 36, weight: .bold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.72)
+                    .shadow(color: colorScheme == .dark ? .black.opacity(0.30) : .white.opacity(0.20),
+                            radius: 12, y: 2)
+
+                if !artist.alias.isEmpty {
+                    Text(artist.alias.joined(separator: " / "))
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .foregroundStyle(palette.onBackgroundVariant)
+                }
+
+                Text(provider == .netease
+                     ? "\(artist.musicSize) 首歌曲 · \(artist.albumSize) 张专辑"
+                     : "\(hotSongs.count) 首热门歌曲")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(palette.onBackground)
+            }
+            .foregroundStyle(palette.onBackground)
+            .multilineTextAlignment(.center)
+        }
+        #else
+        wideDetailHeader(artist)
+        #endif
+    }
+
+    private func wideDetailHeader(_ artist: ArtistSummary) -> some View {
         PlaylistDetailHero(
             artworkURL: artist.picUrl,
             title: artist.name,
@@ -380,6 +415,69 @@ struct ArtistDetailView: View {
             .accessibilityIdentifier("artistMoreActions")
         }
     }
+
+    private func artistActions(_ artist: ArtistSummary) -> some View {
+        GeometryReader { geometry in
+            let spacing = Theme.Spacing.small
+            let contentWidth = geometry.size.width - layout.contentInset * 2
+            let playWidth = max(100, contentWidth - 52 * 2 - Theme.Layout.detailActionHeight - spacing * 3)
+
+            HStack(spacing: spacing) {
+                profileActionButton(icon: "shuffle", label: "随机播放歌手热门单曲",
+                                    disabled: hotSongs.isEmpty, identifier: "artistShuffle") {
+                    player.playShuffled(tracks: hotSongs, source: .artist(artistID),
+                                        context: .artist(id: artistID, name: artist.name))
+                }
+
+                Button {
+                    player.play(tracks: hotSongs, source: .artist(artistID),
+                                context: .artist(id: artistID, name: artist.name))
+                } label: {
+                    Label("播放", systemImage: "play.fill")
+                        .font(Theme.Typography.cardTitle)
+                        .frame(width: playWidth, height: 52)
+                        .foregroundStyle(.black)
+                        .background(.white, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(hotSongs.isEmpty)
+                .accessibilityLabel("播放歌手热门单曲")
+                .accessibilityIdentifier("artistPlay")
+
+                profileActionButton(icon: isFollowed ? "star.fill" : "star",
+                                    label: isFollowed ? "取消关注歌手" : "关注歌手",
+                                    disabled: !provider.supports(.collectionArtists)
+                                        || !account.isLoggedIn(on: provider)
+                                        || isLoadingFollow || isUpdatingFollow,
+                                    identifier: "artistFollow",
+                                    action: toggleFollow)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, layout.contentInset)
+        }
+        .frame(height: 52)
+    }
+
+    private func profileActionButton(
+        icon: String,
+        label: String,
+        disabled: Bool,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .semibold))
+                .frame(width: 52, height: 52)
+                .compatGlass(interactive: true, in: Circle())
+                .overlay(Circle().stroke(.primary.opacity(0.12), lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+    }
     private func albumCard(_ album: AlbumSummary) -> some View {
         NavigationLink(value: Destination.album(album.id)) {
             CoverCardBody(
@@ -426,6 +524,7 @@ struct ArtistDetailView: View {
 private struct ArtistRecentAlbumCard: View {
     let album: AlbumSummary
     @Environment(\.detailArtworkPalette) private var palette
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         NavigationLink(value: Destination.album(album.id)) {
@@ -460,10 +559,11 @@ private struct ArtistRecentAlbumCard: View {
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(palette.divider, lineWidth: 1)
+                    .stroke(.white.opacity(colorScheme == .dark ? 0.12 : 0.35), lineWidth: 1)
             }
         }
         .buttonStyle(.plain)
+        .animation(.easeInOut(duration: 0.4), value: palette)
     }
 }
 
