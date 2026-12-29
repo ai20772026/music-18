@@ -179,6 +179,7 @@ final class PlayerService: ObservableObject {
     private var qishuiFeedDrained = false
     @Published private var isLoadingQishuiFeed = false
     @Published private(set) var pendingQishuiScene: QishuiListeningScene?
+    private var pendingListeningSceneProvider: MusicProvider?
     @Published private var fmLoadID: UUID?
 
     var showsPlaybackLoading: Bool {
@@ -1951,26 +1952,41 @@ final class PlayerService: ObservableObject {
     }
 
     func playQishuiScene(_ scene: QishuiListeningScene) {
-        guard pendingQishuiScene != scene else { return }
+        playListeningScene(scene, provider: .qishui)
+    }
+
+    func playListeningScene(_ scene: QishuiListeningScene, provider: MusicProvider) {
+        guard provider.homeModules.contains(.scenes),
+              provider.platform is any PlatformQishuiFeed else {
+            ToastCenter.shared.show(String(localized: "该平台暂不支持此听歌模式"))
+            return
+        }
+        guard pendingQishuiScene != scene || pendingListeningSceneProvider != provider else { return }
         pause()
         let outgoing = currentTrack
-        let played = QishuiPlayedMedia(track: outgoing, position: progress)
+        let played = QishuiPlayedMedia(track: outgoing, position: progress, provider: provider)
         let state = QishuiFeedState(kind: .scene(scene), startedAt: Int64(Date().timeIntervalSince1970))
+        qishuiContinuation.reset()
         pendingQishuiScene = scene
+        pendingListeningSceneProvider = provider
         isLoadingQishuiFeed = true
-        qishuiContinuation.load(state, excluding: [outgoing].compactMap { $0 },
+        qishuiContinuation.load(state, provider: provider, excluding: [outgoing].compactMap { $0 },
                                 played: [played].compactMap { $0 },
                                 replacingExisting: true) { [weak self] result in
             guard let self else { return }
             self.pendingQishuiScene = nil
+            self.pendingListeningSceneProvider = nil
             self.isLoadingQishuiFeed = false
             switch result {
             case .success(let batch):
                 guard !batch.tracks.isEmpty else {
-                    ToastCenter.shared.show(String(localized: "此场景暂无推荐歌曲"))
+                    ToastCenter.shared.show(String(localized: "此模式暂无推荐歌曲"))
                     return
                 }
-                self.play(tracks: batch.tracks, source: .qishuiFeed(batch.state, playlistID: nil), isRecommendation: true)
+                let source: PlaySource = provider == .qishui
+                    ? .qishuiFeed(batch.state, playlistID: nil)
+                    : .listeningFeed(provider, batch.state, playlistID: nil)
+                self.play(tracks: batch.tracks, source: source, isRecommendation: true)
             case .failure(let error):
                 ToastCenter.shared.show(error.localizedDescription)
             }
@@ -1980,6 +1996,7 @@ final class PlayerService: ObservableObject {
     private func cancelQishuiFeedLoad() {
         qishuiContinuation.cancel()
         pendingQishuiScene = nil
+        pendingListeningSceneProvider = nil
         isLoadingQishuiFeed = false
     }
 
@@ -2105,7 +2122,7 @@ final class PlayerService: ObservableObject {
 
     private static func inferRecommendationSource(source: PlaySource, context: PlayContext?) -> Bool {
         if case .daily = source { return true }
-        if case .qishuiFeed = source { return true }
+        if source.listeningFeedProvider != nil { return true }
         if let kind = context?.kind, kind == .daily || kind == .fm || kind == .heartbeat {
             return true
         }
@@ -3135,10 +3152,11 @@ final class PlayerService: ObservableObject {
         pause()
         qishuiFeedDrained = true
         isLoadingQishuiFeed = true
-        qishuiContinuation.record(currentTrack, position: progress)
+        let provider = source.listeningFeedProvider ?? .qishui
+        qishuiContinuation.record(currentTrack, position: progress, provider: provider)
         let excluded = PlaybackAdvancePlan.qishuiExclusions(
             queue: queue, playNext: playNextList, current: currentTrack)
-        qishuiContinuation.load(state, excluding: excluded) { [weak self] result in
+        qishuiContinuation.load(state, provider: provider, excluding: excluded) { [weak self] result in
             guard let self else { return }
             self.isLoadingQishuiFeed = false
             let message: String
@@ -3152,7 +3170,7 @@ final class PlayerService: ObservableObject {
                     self.advanceToNext(userInitiated: userInitiated)
                     return
                 }
-                message = String(localized: "汽水暂时没有新的推荐歌曲")
+                message = String(localized: "\(provider.name)暂时没有新的推荐歌曲")
             case .failure(let error):
                 message = error.localizedDescription
             }
@@ -4689,7 +4707,9 @@ final class PlayerService: ObservableObject {
     private func scrobbleIfNeeded(completed: Bool) {
         cloudHistoryReporter.finish()
         localHistory.finish()
-        if source.qishuiFeed != nil { qishuiContinuation.record(currentTrack, position: progress) }
+        if let provider = source.listeningFeedProvider {
+            qishuiContinuation.record(currentTrack, position: progress, provider: provider)
+        }
         let end = PlaybackEnd(position: engine.currentPlaybackTime ?? progress, progress: progress,
                               duration: duration, completed: completed)
         for reporter in platformReporters { reporter.finish(end) }

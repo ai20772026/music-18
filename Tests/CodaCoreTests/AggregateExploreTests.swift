@@ -17,7 +17,7 @@ import Testing
         #expect(ExploreCategory.all(of: []).isEmpty)
     }
 
-    @Test func recommendedPlaylistsAreDiscoverableWithoutAnExploreShelvesAPI() {
+    @Test func recommendedPlaylistsRemainDiscoverableWithoutExploreShelves() {
         TestPlatformRegistry.withDefaults {
             let categories = ExploreCategory.all(of: [.netease])
             #expect(categories.first?.title == "推荐歌单")

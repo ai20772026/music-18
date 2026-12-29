@@ -166,6 +166,7 @@ enum Destination: Hashable {
     case daily
     case toplists
     case providerToplists(MusicProvider)
+    case providerBilibiliCharts(MusicProvider)
     case newAlbums
     case recommendedArtists
     case recents
@@ -292,6 +293,8 @@ struct DestinationsModifier: ViewModifier {
             ToplistsView()
         case .providerToplists(let provider):
             ProviderToplistsView(provider: provider)
+        case .providerBilibiliCharts(let provider):
+            ProviderBilibiliChartsView(provider: provider)
         case .newAlbums:
             HomeBrowseView(kind: .albums)
         case .recommendedArtists:

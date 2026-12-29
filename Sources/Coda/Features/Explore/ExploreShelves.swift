@@ -4,13 +4,13 @@ import SwiftUI
 /// two-row cover shelf per playlist category with all platforms' playlists.
 struct ExploreShelves: View {
     @EnvironmentObject private var account: AccountStore
+    @ObservedObject private var aggregate = AggregateMode.shared
     @ObservedObject private var catalog = ExploreCatalog.shared
-    private var providers: [MusicProvider] { ExploreCatalog.providers }
 
     var body: some View {
         PageSectionStack(spacing: HomeLayout.sectionSpacing) {
-            if providers.contains(where: { $0.supports(.toplists) }) {
-                ExploreToplists(providers: providers)
+            if aggregate.browsingProviders.contains(where: { $0.supports(.toplists) }) {
+                ExploreToplists(providers: aggregate.browsingProviders)
                     .pageSection(kind: "explore-toplists", estimatedHeight: 620)
             }
             ForEach(catalog.categories) { category in

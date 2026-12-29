@@ -14,7 +14,8 @@ enum CoverFlowTarget: Hashable {
         case (.track(let id), _): return id == trackID
         case (.album(let ids, _), .album(let id)): return ids.contains(id)
         case (.playlist(let id, _), .playlist(let current)): return id == current
-        case (.playlist(let id, _), .qishuiFeed(_, let current)): return id == current
+        case (.playlist(let id, _), .qishuiFeed(_, let current)),
+             (.playlist(let id, _), .listeningFeed(_, _, let current)): return id == current
         default: return false
         }
     }

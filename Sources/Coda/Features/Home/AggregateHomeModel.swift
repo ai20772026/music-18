@@ -16,6 +16,7 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
     @Published private(set) var daily: [Track] = []
     @Published private(set) var radars: [RadarPlaylist] = []
     @Published private(set) var isLoadingDaily = false
+    @Published private(set) var hasLoaded = false
     /// Parts of the featured row that have answered once, successfully or not.
     @Published private(set) var settledParts: Set<FeaturedPart> = []
     enum FeaturedPart { case daily, radars }
@@ -38,7 +39,8 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
         self.provider = provider
         self.userID = userID
         id = "\(provider.rawValue):\(userID)"
-        let saved = provider.homeModules.contains(.scenes) ? QishuiSceneCache.load(userID: userID) : []
+        let saved = provider.homeModules.contains(.scenes)
+            ? QishuiSceneCache.load(provider: provider, userID: userID) : []
         scenes = saved
         isLoadingScenes = saved.isEmpty
         if SettingsManager.shared.homeSnapshotCacheEnabled {
@@ -62,6 +64,34 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
     /// Bodian calls its daily songs 「潮趣日推」.
     nonisolated static func dailyTitle(of provider: MusicProvider) -> String {
         provider.homeDailyTitle
+    }
+
+    static func featuredListeningScenes(
+        for provider: MusicProvider,
+        available: [QishuiListeningScene]
+    ) -> [QishuiListeningScene] {
+        if provider == .qishui {
+            return QishuiListeningScene.preferences
+        }
+        let preferredModes: [(id: Set<String>, title: [String])] = [
+            (["default", "default-recommendation"], ["默认"]),
+            (["familiar", "familiar-mode"], ["熟悉"]),
+            (["explore", "discovery", "fresh"], ["探索", "尝鲜", "新鲜"]),
+        ]
+        return preferredModes.compactMap { preferred in
+            available.first { scene in
+                preferred.id.contains(scene.mode.lowercased())
+                    || preferred.title.contains(where: { scene.title.localizedCaseInsensitiveContains($0) })
+            }
+        }
+    }
+
+    static func otherListeningScenes(
+        for provider: MusicProvider,
+        available: [QishuiListeningScene]
+    ) -> [QishuiListeningScene] {
+        let featuredIDs = Set(featuredListeningScenes(for: provider, available: available).map(\.id))
+        return available.filter { !featuredIDs.contains($0.id) }
     }
 
     /// A module's playlists, without the one the daily card already plays.
@@ -95,6 +125,7 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
             }.value
         }
         persistHomeSnapshotIfNeeded()
+        hasLoaded = true
     }
 
     private func persistHomeSnapshotIfNeeded() {
@@ -196,11 +227,11 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
             let fresh = try await feed.listeningScenes()
             guard scenesGate.accepts(ticket) else { return }
             scenesError = nil
-            if fresh != scenes {
+            if !fresh.isEmpty && fresh != scenes {
                 scenes = fresh
-                QishuiSceneCache.save(fresh, userID: userID)
+                QishuiSceneCache.save(fresh, provider: provider, userID: userID)
             }
-            success = true
+            success = !fresh.isEmpty
         } catch {
             scenesError = error.localizedDescription
         }
@@ -253,13 +284,18 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
     }
 
     func loadSuggestions(force: Bool) async {
-        guard isSignedIn,
-              provider.supports(.personalizedSuggestions)
-                || (provider.supports(.similarArtists) && provider.supports(.artistDetail)) else { return }
+        guard isSignedIn || PlayerService.shared.currentTrack?.provider == provider,
+              provider.supports(.personalizedSuggestions) || provider.supports(.similarArtists) else { return }
         let liked = AggregateMode.shared.likedIDs(of: provider)
         let current = PlayerService.shared.currentTrack.flatMap { $0.provider == provider ? $0 : nil }
         guard !liked.isEmpty || current != nil else { return }
-        let context = HomeSongSuggestionsModel.Context(accountKey: id, uid: Int(userID), likedIDs: liked.sorted())
+        let context = HomeSongSuggestionsModel.Context(
+            accountKey: id,
+            uid: Int(userID),
+            likedIDs: liked.sorted(),
+            supportsSimilarSongs: provider.supports(.personalizedSuggestions),
+            supportsSimilarArtists: provider.supports(.similarArtists) && provider.supports(.artistDetail)
+        )
         await MusicProviderContext.scope(provider) {
             if force { await suggestions.load(context: context, currentTrack: current) }
             else { await suggestions.loadIfNeeded(context: context, currentTrack: current) }
@@ -272,7 +308,10 @@ enum AggregateFeatureAction: Hashable {
     case open(Destination)
     case fm(MusicProvider)
     case qqScene
-    case qishuiScene(QishuiListeningScene)
+    case listeningScene(MusicProvider, QishuiListeningScene)
+    case heartbeat(MusicProvider)
+    case playTracks
+    case playPlaylist(Int, String)
 }
 
 struct AggregateFeature: Identifiable, Equatable {
@@ -288,7 +327,7 @@ struct AggregateFeature: Identifiable, Equatable {
 
     var playlistID: Int? {
         switch action {
-        case .open(.playlist(let id)), .open(.radarPlaylist(let id)): return id
+        case .open(.playlist(let id)), .open(.radarPlaylist(let id)), .playPlaylist(let id, _): return id
         default: return nil
         }
     }
@@ -297,6 +336,34 @@ struct AggregateFeature: Identifiable, Equatable {
         lhs.id == rhs.id && lhs.provider == rhs.provider && lhs.coverURL == rhs.coverURL
             && lhs.headline == rhs.headline && lhs.caption == rhs.caption && lhs.detail == rhs.detail
             && lhs.action == rhs.action && lhs.tracks.map(\.id) == rhs.tracks.map(\.id)
+    }
+}
+
+@MainActor
+enum AggregateFeaturePlayback {
+    static func startHeartbeat(provider: MusicProvider, player: PlayerService = .shared) {
+        let mode = AggregateMode.shared
+        guard let playlist = mode.likedPlaylist(of: provider),
+              let seed = mode.likedIDs(of: provider).randomElement() else {
+            ToastCenter.shared.show(String(localized: "先收藏一些歌曲吧"))
+            return
+        }
+        Task {
+            do {
+                let tracks = try await MusicProviderContext.scope(provider) {
+                    try await MusicLibrary.intelligenceList(songID: seed, playlistID: playlist.id)
+                }
+                guard !tracks.isEmpty else {
+                    ToastCenter.shared.show(String(localized: "心动模式暂时不可用"))
+                    return
+                }
+                player.play(tracks: tracks, source: .playlist(playlist.id),
+                            context: .heartbeat, isRecommendation: true)
+                ToastCenter.shared.show(String(localized: "已开启心动模式"))
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
     }
 }
 
@@ -313,97 +380,6 @@ enum AggregateFeatureSlot: Identifiable, Equatable {
     }
 
     var feature: AggregateFeature? { if case .card(let feature) = self { return feature } else { return nil } }
-}
-
-enum HomeRecommendationPage: Hashable {
-    case recommendation
-}
-
-enum HomeRecommendationModuleType: Hashable {
-    case dailyRecommendation
-    case personalizedPlayback
-    case listeningMode
-    case radio
-    case similarSongs
-    case similarArtists
-}
-
-enum HomeRecommendationAction: Hashable {
-    case openPage(Destination)
-    case playQueue
-    case playPlaylist(id: Int, title: String)
-    case startHeartbeat(MusicProvider)
-    case startPersonalFM(MusicProvider)
-    case startQQScene
-    case playQishuiScene(QishuiListeningScene)
-}
-
-enum HomeRecommendationPlaybackMethod: Hashable {
-    case nativeQueue
-    case nativePlatformStream
-    case navigation
-}
-
-enum HomeRecommendationClickBehavior: Hashable {
-    case play
-    case navigate
-}
-
-enum HomeRecommendationDataSource: Hashable {
-    case platformAPI(String)
-}
-
-enum HomeRecommendationLoadState: Equatable {
-    case loading
-    case ready
-    case empty
-    case failed(String)
-}
-
-enum HomeRecommendationPlaybackState: Equatable {
-    case idle
-    case loading
-    case playing
-    case failed(String)
-}
-
-struct HomeRecommendationCard: Identifiable, Equatable {
-    let id: String
-    let platform: MusicProvider
-    let page: HomeRecommendationPage
-    let moduleType: HomeRecommendationModuleType
-    let title: String
-    let subtitle: String
-    let cover: URL?
-    let action: HomeRecommendationAction
-    let dataSource: HomeRecommendationDataSource
-    var loadState: HomeRecommendationLoadState = .ready
-    var tracks: [Track] = []
-
-    var clickBehavior: HomeRecommendationClickBehavior {
-        if case .openPage = action { return .navigate }
-        return .play
-    }
-
-    var playbackMethod: HomeRecommendationPlaybackMethod {
-        switch action {
-        case .openPage: .navigation
-        case .playQueue, .playPlaylist, .startHeartbeat: .nativeQueue
-        case .startPersonalFM, .startQQScene, .playQishuiScene: .nativePlatformStream
-        }
-    }
-
-    var destination: Destination? {
-        guard case .openPage(let destination) = action else { return nil }
-        return destination
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id && lhs.platform == rhs.platform && lhs.page == rhs.page
-            && lhs.moduleType == rhs.moduleType && lhs.title == rhs.title && lhs.subtitle == rhs.subtitle
-            && lhs.cover == rhs.cover && lhs.action == rhs.action && lhs.dataSource == rhs.dataSource
-            && lhs.loadState == rhs.loadState && lhs.tracks.map(\.id) == rhs.tracks.map(\.id)
-    }
 }
 
 @MainActor
@@ -453,129 +429,6 @@ final class AggregateHomeModel: ObservableObject {
 
     func home(of provider: MusicProvider) -> AggregateProviderHome? { homes.first { $0.provider == provider } }
 
-    func recommendationCards(for home: AggregateProviderHome) -> [HomeRecommendationCard] {
-        let provider = home.provider
-        var cards: [HomeRecommendationCard] = []
-        if !home.daily.isEmpty {
-            cards.append(HomeRecommendationCard(
-                id: "daily:\(home.id)", platform: provider, page: .recommendation,
-                moduleType: .dailyRecommendation, title: home.dailyTitle,
-                subtitle: String(localized: "查看平台每日推荐"),
-                cover: home.daily.first?.album.picUrl?.resizedImageURL(512),
-                action: .openPage(.aggregate(.daily(provider))),
-                dataSource: .platformAPI("recommendations.getDailySongs"),
-                tracks: home.daily
-            ))
-        }
-
-        if home.isSignedIn, provider.supports(.intelligenceList),
-           !AggregateMode.shared.likedIDs(of: provider).isEmpty,
-           AggregateMode.shared.playlists(of: provider).contains(where: \.isLikedSongsList) {
-            cards.append(HomeRecommendationCard(
-                id: "heartbeat:\(home.id)", platform: provider, page: .recommendation,
-                moduleType: .personalizedPlayback, title: String(localized: "心动模式"),
-                subtitle: String(localized: "从喜欢的歌曲生成平台推荐"),
-                cover: AggregateMode.shared.playlists(of: provider)
-                    .first(where: \.isLikedSongsList)?.coverURL?.resizedImageURL(512),
-                action: .startHeartbeat(provider),
-                dataSource: .platformAPI("recommendations.getIntelligenceList")
-            ))
-        }
-
-        switch provider.homeContinuousMix {
-        case .scenes where provider == .qishui:
-            let scenes = QishuiListeningScene.preferences
-                + home.scenes.filter { scene in
-                    !QishuiListeningScene.preferences.contains(where: { $0.id == scene.id })
-                }
-            cards.append(contentsOf: scenes.map { scene in
-                HomeRecommendationCard(
-                    id: "scene:\(home.id):\(scene.id)", platform: provider, page: .recommendation,
-                    moduleType: .listeningMode, title: scene.title,
-                    subtitle: String(localized: "平台听歌模式"),
-                    cover: home.suggestions.seed?.album.picUrl?.resizedImageURL(512),
-                    action: .playQishuiScene(scene),
-                    dataSource: .platformAPI("coda.home.getSceneFeed")
-                )
-            })
-        case .scenes, nil:
-            break
-        case .guessYouLike where home.isSignedIn:
-            cards.append(HomeRecommendationCard(
-                id: "mix:\(home.id)", platform: provider, page: .recommendation,
-                moduleType: .personalizedPlayback, title: String(localized: "猜你喜欢"),
-                subtitle: String(localized: "平台个性化连续推荐"),
-                cover: home.suggestions.seed?.album.picUrl?.resizedImageURL(512),
-                action: .startQQScene,
-                dataSource: .platformAPI("recommendations.getPersonalFm")
-            ))
-        case .personalFM where home.isSignedIn:
-            cards.append(HomeRecommendationCard(
-                id: "mix:\(home.id)", platform: provider, page: .recommendation,
-                moduleType: .personalizedPlayback,
-                title: provider == .netease ? String(localized: "私人漫游") : String(localized: "私人 FM"),
-                subtitle: String(localized: "平台个性化连续推荐"),
-                cover: home.suggestions.seed?.album.picUrl?.resizedImageURL(512),
-                action: .startPersonalFM(provider),
-                dataSource: .platformAPI("recommendations.getPersonalFm")
-            ))
-        case .guessYouLike, .personalFM:
-            break
-        }
-
-        if provider.homeDiscoverySlots.contains(.radios),
-           case .playlists(let radios) = home.discovery.contents[.radios] {
-            cards.append(contentsOf: radios.map { radio in
-                HomeRecommendationCard(
-                    id: "radio:\(home.id):\(radio.id)", platform: provider, page: .recommendation,
-                    moduleType: .radio, title: radio.name,
-                    subtitle: radio.copywriter ?? provider.name,
-                    cover: radio.coverURL?.resizedImageURL(512),
-                    action: .playPlaylist(id: radio.id, title: radio.name),
-                    dataSource: .platformAPI("coda.home.getHomeFeed:radios")
-                )
-            })
-        }
-
-        for slot in home.songSlots {
-            guard case .songs(let tracks) = home.discovery.contents[slot], !tracks.isEmpty else { continue }
-            cards.append(HomeRecommendationCard(
-                id: "feed:\(home.id):\(slot.rawValue)", platform: provider, page: .recommendation,
-                moduleType: .personalizedPlayback, title: provider.homeTitle(for: slot),
-                subtitle: String(localized: "平台个性化推荐"),
-                cover: tracks.first?.album.picUrl?.resizedImageURL(512),
-                action: .playQueue,
-                dataSource: .platformAPI("coda.home.getHomeFeed:\(slot.rawValue)"),
-                tracks: tracks
-            ))
-        }
-
-        if !home.suggestions.songTracks.isEmpty {
-            cards.append(HomeRecommendationCard(
-                id: "similar-songs:\(home.id)", platform: provider, page: .recommendation,
-                moduleType: .similarSongs, title: String(localized: "相似歌曲"),
-                subtitle: String(localized: "根据你的听歌偏好推荐"),
-                cover: home.suggestions.songTracks.first?.album.picUrl?.resizedImageURL(512),
-                action: .playQueue,
-                dataSource: .platformAPI("catalog.getSimilarSongs"),
-                tracks: home.suggestions.songTracks
-            ))
-        }
-
-        if !home.suggestions.artistTracks.isEmpty {
-            cards.append(HomeRecommendationCard(
-                id: "similar-artists:\(home.id)", platform: provider, page: .recommendation,
-                moduleType: .similarArtists, title: String(localized: "相似艺人"),
-                subtitle: String(localized: "播放相似艺人的热门歌曲"),
-                cover: home.suggestions.artistTracks.first?.album.picUrl?.resizedImageURL(512),
-                action: .playQueue,
-                dataSource: .platformAPI("catalog.getSimilarArtists+catalog.getArtistDetail"),
-                tracks: home.suggestions.artistTracks
-            ))
-        }
-        return cards
-    }
-
     func load(force: Bool) async {
         sync()
         await withTaskGroup(of: Void.self) { group in
@@ -617,10 +470,12 @@ final class AggregateHomeModel: ObservableObject {
         // Continuous recommendations follow the account's taste.
         switch home.isSignedIn ? provider.homeContinuousMix : nil {
         case .scenes:
-            mixes.append(.init(id: "scene:\(home.id)", provider: provider, coverURL: continuousCover,
-                               headline: String(localized: "汽水推荐"), caption: String(localized: "连续推荐"),
-                               detail: String(localized: "根据你的口味，一首接一首"),
-                               action: .qishuiScene(.defaultRecommendation)))
+            if let scene = AggregateProviderHome.featuredListeningScenes(for: provider, available: home.scenes).first {
+                mixes.append(.init(id: "scene:\(home.id)", provider: provider, coverURL: continuousCover,
+                                   headline: scene.title, caption: String(localized: "连续推荐"),
+                                   detail: String(localized: "根据你的口味，一首接一首"),
+                                   action: .listeningScene(provider, scene)))
+            }
         case .guessYouLike:
             mixes.append(.init(id: "fm:\(home.id)", provider: provider, coverURL: continuousCover,
                                headline: String(localized: "猜你喜欢"), caption: String(localized: "连续推荐"),

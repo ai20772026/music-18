@@ -43,6 +43,18 @@ struct PlaybackAdvancePlanTests {
         #expect(nextStep(at: 0, qishui: more) == .queue(index: 1))
     }
 
+    @Test func providerListeningFeedSourceRoundTripsAndKeepsLegacyQishuiSource() throws {
+        let generic = PlaySource.listeningFeed(.qq, feed(hasMore: true), playlistID: nil)
+        let genericData = try JSONEncoder().encode(generic)
+        #expect(try JSONDecoder().decode(PlaySource.self, from: genericData) == generic)
+        #expect(generic.listeningFeedProvider == .qq)
+
+        let legacy = PlaySource.qishuiFeed(feed(hasMore: true), playlistID: 23)
+        let legacyData = try JSONEncoder().encode(legacy)
+        #expect(try JSONDecoder().decode(PlaySource.self, from: legacyData) == legacy)
+        #expect(legacy.listeningFeedProvider == .qishui)
+    }
+
     @Test func previousAlwaysChangesTrackAndWrapsOnlyWhenUseful() {
         #expect(PlaybackAdvancePlan.previousIndex(queueCount: 3, currentIndex: 2, isFM: false, repeatMode: .off) == 1)
         #expect(PlaybackAdvancePlan.previousIndex(queueCount: 3, currentIndex: 0, isFM: false, repeatMode: .off) == nil)

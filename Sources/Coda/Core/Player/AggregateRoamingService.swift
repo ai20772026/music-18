@@ -137,7 +137,7 @@ final class AggregateRoamingService: ObservableObject {
 
         if let scenes = try? await MusicProviderContext.scope(.qishui, {
             try await qishuiFeed.listeningScenes()
-        }) {
+        }), !scenes.isEmpty {
             qishuiScenesLoadedForUserID = userID
             QishuiSceneCache.save(scenes, userID: userID)
             var updated = directory
