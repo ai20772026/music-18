@@ -475,7 +475,8 @@ final class AggregateHomeModel: ObservableObject {
                 id: "heartbeat:\(home.id)", platform: provider, page: .recommendation,
                 moduleType: .personalizedPlayback, title: String(localized: "心动模式"),
                 subtitle: String(localized: "从喜欢的歌曲生成平台推荐"),
-                cover: AggregateMode.shared.playlists(of: provider).first(where: \.isLikedSongsList)?.coverURL,
+                cover: AggregateMode.shared.playlists(of: provider)
+                    .first(where: \.isLikedSongsList)?.coverURL?.resizedImageURL(512),
                 action: .startHeartbeat(provider),
                 dataSource: .platformAPI("recommendations.getIntelligenceList")
             ))

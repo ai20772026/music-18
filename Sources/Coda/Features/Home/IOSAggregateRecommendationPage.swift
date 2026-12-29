@@ -6,6 +6,10 @@ struct IOSAggregateRecommendationPage: View {
     @Environment(\.colorScheme) private var colorScheme
     private var phoneLayout = PhonePageLayout()
 
+    init(model: AggregateHomeModel) {
+        self.model = model
+    }
+
     private var cardsByProvider: [MusicProvider: [HomeRecommendationCard]] {
         Dictionary(grouping: model.homes.flatMap { model.recommendationCards(for: $0) }, by: \.platform)
     }
@@ -185,7 +189,7 @@ private struct IOSProviderRecommendationCard: View {
             activate(card)
         } label: {
             HStack(spacing: Theme.Spacing.small) {
-                CachedAsyncImage(url: card.cover?.resizedImageURL(180), animated: false) {
+                CachedAsyncImage(url: card.cover, animated: false) {
                     ZStack {
                         Color.white.opacity(0.16)
                         PlatformMark(provider: provider, size: 22)
