@@ -103,7 +103,7 @@ enum HomeContinuousMix: Sendable, Equatable {
     case personalFM
     /// QQ Music's 「猜你喜欢」.
     case guessYouLike
-    /// A provider's dynamic listening scenes.
+    /// Qishui's listening scenes.
     case scenes
 }
 

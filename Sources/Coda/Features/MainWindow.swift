@@ -725,7 +725,7 @@ struct MainWindow: View {
         switch destination {
         case .aggregate(let page):
             return page.provider
-        case .providerToplists(let provider), .providerBilibiliCharts(let provider), .platformPlaylists(let provider),
+        case .providerToplists(let provider), .bilibiliCharts(let provider), .platformPlaylists(let provider),
              .providerPlaylistCategories(let provider):
             return provider
         case .providerPlaylistCategory(let provider, _, _):

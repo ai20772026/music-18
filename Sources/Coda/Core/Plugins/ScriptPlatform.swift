@@ -165,8 +165,6 @@ final class ScriptPlatform: MusicPlatform {
         }
         let palette = (source.mark?.palette ?? []).compactMap { UInt32($0.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) }
         let home = registration.capabilities["coda.home@1"]
-        let hasListeningScenes = registration.has("coda.home@1", "getListeningScenes")
-            && registration.has("coda.home@1", "getSceneFeed")
         let blocks: [HomeFeedBlock] = (home?.values["blocks"]?.array ?? []).compactMap { block in
             guard let slot = block["slot"]?.string, let title = block["title"]?.string else { return nil }
             return HomeFeedBlock(slot: HomeDiscoverySlot(slot), title: title,
@@ -174,13 +172,13 @@ final class ScriptPlatform: MusicPlatform {
                                  requiresLogin: block["requiresLogin"]?.bool ?? false, isOptional: block["optional"]?.bool ?? true)
         }
         let modules: [HomeModule] = if let names = home?.values["modules"]?.array {
-            names.compactMap(\.string).compactMap { name -> HomeModule? in
+            names.compactMap(\.string).map { name -> HomeModule in
                 switch name {
-                case "similar": return .similar
-                case "scenes": return hasListeningScenes ? .scenes : nil
-                case "albums": return .albums
-                case "artists": return .artists
-                default: return .discovery(HomeDiscoverySlot(name))
+                case "similar": .similar
+                case "scenes": .scenes
+                case "albums": .albums
+                case "artists": .artists
+                default: .discovery(HomeDiscoverySlot(name))
                 }
             }
         } else {
@@ -204,11 +202,8 @@ final class ScriptPlatform: MusicPlatform {
             descriptor.homeContinuousMix = switch mix {
             case "guessYouLike": .guessYouLike
             case "personalFM": .personalFM
-            case "scenes" where hasListeningScenes: .scenes
+            case "scenes": .scenes
             default: nil
-            }
-            if descriptor.homeContinuousMix == .scenes, !descriptor.homeModules.contains(.scenes) {
-                descriptor.homeModules.append(.scenes)
             }
         }
         if let note = values["dailyRefreshNote"]?.string { descriptor.dailySongsRefreshNote = note }

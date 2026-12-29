@@ -5,16 +5,16 @@ struct ProviderPlaylistCategoriesView: View {
     @ObservedObject private var catalog = ExploreCatalog.shared
 
     private var categories: [ExploreCategory] { catalog.otherCategories(of: provider) }
-    private var bilibiliFallbackCategories: [String] {
-        guard provider.isBilibiliSearchProvider,
-              provider.supports(.searchPlaylists) || provider.supports(.searchSongs) else { return [] }
-        return ["歌单广场", "分类歌单", "主题歌单", "场景歌单", "新歌歌单", "编辑精选"]
-    }
-    private var fallbackSearchKind: SearchViewModel.Tab {
-        provider.supports(.searchPlaylists) ? .playlists : .songs
-    }
 
     var body: some View {
+        if provider.isBilibiliSearchProvider {
+            BilibiliPlaylistCategoriesView(provider: provider)
+        } else {
+            categoryList
+        }
+    }
+
+    private var categoryList: some View {
         ScenePreservingScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.small) {
                 ForEach(categories) { category in
@@ -40,32 +40,7 @@ struct ProviderPlaylistCategoriesView: View {
                     }
                 }
 
-                if categories.isEmpty, !bilibiliFallbackCategories.isEmpty {
-                    ForEach(bilibiliFallbackCategories, id: \.self) { title in
-                        NavigationLink(value: Destination.searchKind(SearchKindRoute(
-                            query: title,
-                            kind: fallbackSearchKind,
-                            source: .platform(provider)
-                        ))) {
-                            HStack {
-                                Text(title)
-                                    .font(Theme.Typography.body)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(Theme.Typography.caption)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.horizontal, Theme.Spacing.page)
-                            .frame(minHeight: 56)
-                            .contentShape(Rectangle())
-                            .background(.ultraThinMaterial,
-                                        in: RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, Theme.Spacing.component)
-                    }
-                } else if categories.isEmpty {
+                if categories.isEmpty {
                     EmptyStateView(icon: "music.note.list",
                                    title: provider.platform is any PlatformExplore
                                      ? "暂无其他公开歌单分类" : "该平台暂未提供歌单分类接口")

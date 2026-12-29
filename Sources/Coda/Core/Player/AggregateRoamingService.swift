@@ -77,6 +77,30 @@ final class AggregateRoamingService: ObservableObject {
         rebuildDirectorySync()
     }
 
+    func playSinglePlatformMode(provider: MusicProvider, modeID: String) {
+        Task {
+            let taste = await buildCurrentTasteProfile()
+            do {
+                let tracks = try await fetchLaneTracks(
+                    lane: AggregateRoamingLane(provider: provider, modeID: modeID),
+                    taste: taste,
+                    excludingTracks: []
+                )
+                let ranked = taste.rankLaneBatch(
+                    tracks,
+                    tasteBoostEnabled: SettingsManager.shared.aggregateRoamingTasteBoostEnabled
+                )
+                guard !ranked.isEmpty else {
+                    ToastCenter.shared.show("该模式暂时没有可播放的歌曲")
+                    return
+                }
+                PlayerService.shared.play(tracks: ranked, source: .none, isRecommendation: true)
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
+    }
+
     // MARK: - Backward-Compatible Helper
 
     nonisolated static func interleaveAndDeduplicate(
@@ -1119,6 +1143,11 @@ final class AggregateRoamingService: ObservableObject {
         }
 
         switch modeID {
+        case "familiar":
+            return await Fallback.firstNonEmpty([
+                fetchLikedShuffle, fetchDaily, fetchRecommended,
+                fetchPersonalFM, fetchHomeSongs, fetchHomePlaylistTracks, fetchSimilar
+            ])
         case "similar":
             return await Fallback.firstNonEmpty([
                 fetchSimilar, fetchPersonalFM, fetchRecommended, fetchDaily,

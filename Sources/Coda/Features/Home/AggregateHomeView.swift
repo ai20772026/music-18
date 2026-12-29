@@ -93,7 +93,6 @@ private struct ChorusQuickToggleChip: View {
             }
             #endif
         }
-
         .help("一键开启/关闭高潮速听连播（右键或长按可快速切换时长）")
         .accessibilityLabel(enabled ? "关闭高潮速听连播，长按切换时长" : "开启高潮速听连播，长按切换时长")
     }
@@ -482,20 +481,28 @@ private struct AggregateFeatureCard: View, Equatable {
     }
 
     private func open() {
-        if case .open(let destination) = feature.action { openDestination(destination) } else { play() }
+        if case .open(.aggregate(.daily(_))) = feature.action,
+           feature.provider != .kugou, feature.provider != .qishui {
+            openDestination(.aggregate(.daily(feature.provider)))
+        } else if case .open(let destination) = feature.action,
+                  feature.tracks.isEmpty, feature.playlistID == nil {
+            openDestination(destination)
+        } else {
+            play()
+        }
     }
 
     private func play() {
         switch feature.action {
         case .fm(let provider): player.startFM(provider: provider)
         case .qqScene: player.startFM(provider: .qq, qqScene: .guessYouLike)
-        case .listeningScene(let provider, let scene): player.playListeningScene(scene, provider: provider)
-        case .heartbeat(let provider): AggregateFeaturePlayback.startHeartbeat(provider: provider, player: player)
-        case .playTracks:
-            guard !feature.tracks.isEmpty else { return }
-            player.play(tracks: feature.tracks, source: .none, isRecommendation: true)
-        case .playPlaylist(let id, let title):
-            player.play(context: .playlist(id: id, name: title), isRecommendation: true)
+        case .qishuiScene(let scene): player.playQishuiScene(scene)
+        case .platformScene(let provider, let scene):
+            AggregateFeaturePlayback.playScene(provider: provider, scene: scene)
+        case .roamingMode(let provider, let modeID):
+            AggregateFeaturePlayback.playMode(provider: provider, modeID: modeID)
+        case .similarArtists(let provider):
+            AggregateFeaturePlayback.playSimilarArtists(provider: provider)
         case .open:
             if !feature.tracks.isEmpty {
                 player.play(tracks: feature.tracks, source: .none, isRecommendation: true)
@@ -858,13 +865,12 @@ struct AggregateSectionHeader: View {
 
 enum AggregatePage: Hashable {
     case daily(MusicProvider), liked(MusicProvider), qishuiModes(MusicProvider)
-    case dailyStyles(MusicProvider)
     case discovery(MusicProvider, HomeDiscoverySlot)
     case albums(MusicProvider), artists(MusicProvider)
 
     var provider: MusicProvider {
         switch self {
-        case .daily(let provider), .dailyStyles(let provider), .liked(let provider), .qishuiModes(let provider), .discovery(let provider, _),
+        case .daily(let provider), .liked(let provider), .qishuiModes(let provider), .discovery(let provider, _),
              .albums(let provider), .artists(let provider): return provider
         }
     }
@@ -872,7 +878,6 @@ enum AggregatePage: Hashable {
     var title: String {
         switch self {
         case .daily(let provider): return AggregateProviderHome.dailyTitle(of: provider)
-        case .dailyStyles: return String(localized: "风格推荐")
         case .liked: return String(localized: "根据你喜爱的歌曲推荐")
         case .qishuiModes: return String(localized: "其他模式")
         case .discovery(let provider, let slot): return provider.homeTitle(for: slot)
@@ -880,7 +885,6 @@ enum AggregatePage: Hashable {
         case .artists: return String(localized: "推荐歌手")
         }
     }
-
 }
 
 /// The full content of one section of the aggregated home page: songs as a
@@ -888,29 +892,26 @@ enum AggregatePage: Hashable {
 struct AggregatePageView: View {
     let page: AggregatePage
     @ObservedObject private var model = AggregateHomeModel.shared
-    @ObservedObject private var exploreCatalog = ExploreCatalog.shared
+    @ObservedObject private var roaming = AggregateRoamingService.shared
 
     private var home: AggregateProviderHome? { model.home(of: page.provider) }
 
     private var songs: [Track]? {
         switch page {
         case .daily: return home?.daily ?? []
-        case .dailyStyles: return nil
         case .liked: return home?.suggestions.likedTracks ?? []
         case .qishuiModes: return nil
         case .discovery(let provider, let slot):
             guard provider.showsSongRows(slot) else { return nil }
-            guard let content = home?.discovery.contents[slot], case .songs(let tracks) = content else { return [] }
-            return tracks
+            if case .songs(let tracks) = home?.discovery.contents[slot] { return tracks }
+            return []
         case .albums, .artists: return nil
         }
     }
 
     var body: some View {
         Group {
-            if case .dailyStyles = page {
-                dailyStylesPage
-            } else if case .qishuiModes = page {
+            if case .qishuiModes = page {
                 qishuiModesPage
             } else if let songs {
                 AggregateSongsPage(page: page, home: home, tracks: songs)
@@ -927,8 +928,10 @@ struct AggregatePageView: View {
             case .artists:
                 model.sync()
                 await model.home(of: page.provider)?.loadCatalog(force: false)
-            case .daily, .dailyStyles:
+            case .daily:
                 await ExploreCatalog.shared.load()
+            case .qishuiModes:
+                roaming.rebuildDirectorySync()
             default:
                 break
             }
@@ -963,14 +966,26 @@ struct AggregatePageView: View {
     }
 
     private var qishuiModesPage: some View {
-        let scenes = AggregateProviderHome.otherListeningScenes(for: page.provider, available: home?.scenes ?? [])
+        let availableScenes = home?.scenes ?? []
+        let preferredIDs = Set(AggregateRecommendationModes.preferredScenes(
+            for: page.provider,
+            available: availableScenes
+        ).map(\.id))
+        let scenes = availableScenes.filter { !preferredIDs.contains($0.id) }
+        let sceneModes = Set(availableScenes.map(\.mode))
+        let quickModeIDs = Set(AggregateRecommendationModes.quickModes(for: page.provider).map(\.id))
+        let modes = (roaming.directory[page.provider] ?? []).filter {
+            !quickModeIDs.contains($0.id)
+                && !sceneModes.contains($0.id)
+                && !$0.id.hasPrefix("qishui:")
+        }
         return ScenePreservingScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                 HStack(spacing: Theme.Spacing.control) {
                     PlatformMark(provider: page.provider, size: 32)
                     Text(page.title).font(Theme.Typography.detailTitle).lineLimit(1)
                 }
-                if !scenes.isEmpty {
+                if !scenes.isEmpty || !modes.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: ListeningModeCard.side))],
                               alignment: .leading, spacing: Theme.Spacing.small) {
                         ForEach(scenes) { scene in
@@ -980,7 +995,17 @@ struct AggregatePageView: View {
                                 icon: ListeningModeIcons.image(for: scene.mode),
                                 status: .idle
                             ) {
-                                PlayerService.shared.playListeningScene(scene, provider: page.provider)
+                                AggregateFeaturePlayback.playScene(provider: page.provider, scene: scene)
+                            }
+                        }
+                        ForEach(modes) { mode in
+                            ListeningModeCard(
+                                title: mode.name,
+                                mode: mode.id,
+                                icon: ListeningModeIcons.image(for: mode.id),
+                                status: .idle
+                            ) {
+                                AggregateFeaturePlayback.playMode(provider: page.provider, modeID: mode.id)
                             }
                         }
                     }
@@ -996,40 +1021,6 @@ struct AggregatePageView: View {
                 PlayerClearanceSpacer()
             }
             .padding(.horizontal, Theme.Layout.contentInset)
-            .padding(.top, Theme.Layout.contentInset)
-        }
-        .navigationTitle(page.title)
-    }
-
-    private var dailyStylesPage: some View {
-        let shelves = exploreCatalog.shelves(of: page.provider, tier: .styles)
-        return ScenePreservingScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.control) {
-                ForEach(Array(shelves.enumerated()), id: \.offset) { item in
-                    let shelf = item.element
-                    NavigationLink(value: Destination.providerPlaylistCategory(page.provider, shelf.title, shelf.feed)) {
-                        HStack(spacing: Theme.Spacing.control) {
-                            PlatformMark(provider: page.provider, size: 28)
-                            Text(shelf.title).font(Theme.Typography.body)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, Theme.Spacing.page)
-                        .frame(minHeight: 56)
-                        .background(.ultraThinMaterial,
-                                    in: RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, Theme.Spacing.component)
-                }
-                if shelves.isEmpty {
-                    EmptyStateView(icon: "music.note.list", title: "暂无风格推荐")
-                        .frame(maxWidth: .infinity, minHeight: 220)
-                }
-                PlayerClearanceSpacer()
-            }
             .padding(.top, Theme.Layout.contentInset)
         }
         .navigationTitle(page.title)
@@ -1085,7 +1076,7 @@ struct AggregatePageView: View {
                 }
                 .buttonStyle(.cardPress)
             }
-        case .daily, .dailyStyles, .liked, .qishuiModes:
+        case .daily, .liked, .qishuiModes:
             EmptyView()
         }
     }
@@ -1096,8 +1087,8 @@ private struct AggregateSongsPage: View {
     let page: AggregatePage
     let home: AggregateProviderHome?
     let tracks: [Track]
-    @ObservedObject private var exploreCatalog = ExploreCatalog.shared
     @Environment(\.openDestination) private var openDestination
+    @ObservedObject private var exploreCatalog = ExploreCatalog.shared
     @State private var filter = ""
     @State private var sort: MusicLibrarySort = .original
     @State private var searchFocused = false
@@ -1115,7 +1106,6 @@ private struct AggregateSongsPage: View {
         guard tracks.isEmpty, let home else { return false }
         switch page {
         case .daily: return home.isLoadingDaily
-        case .dailyStyles: return false
         case .liked: return home.suggestions.isLoading
         case .qishuiModes: return false
         default: return home.discovery.isLoading
@@ -1125,7 +1115,6 @@ private struct AggregateSongsPage: View {
     private var error: String? {
         switch page {
         case .daily: return home?.dailyError
-        case .dailyStyles: return nil
         case .liked: return home?.suggestions.likedError
         case .discovery(_, let slot):
             return home?.discovery.failedSlots.contains(slot) == true ? String(localized: "推荐加载失败，请重试") : nil
@@ -1144,27 +1133,22 @@ private struct AggregateSongsPage: View {
         } content: {
             if isLoading {
                 MusicLibraryLoadingView()
+            } else if tracks.isEmpty, let error {
+                ErrorStateView(message: error) { Task { await home?.load(force: true) } }
+                    .frame(minHeight: 300)
+            } else if tracks.isEmpty {
+                EmptyStateView(icon: "music.note.list", title: "暂无推荐歌曲").frame(minHeight: 300)
+            } else if displayed.isEmpty {
+                EmptyStateView(icon: "magnifyingglass", title: "没有匹配的歌曲",
+                               subtitle: "试试其他歌名、歌手或专辑")
+                    .frame(minHeight: 180)
             } else {
-                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                    if isDaily { dailyRecommendationShortcuts }
-                    if tracks.isEmpty, let error {
-                        ErrorStateView(message: error) { Task { await home?.load(force: true) } }
-                            .frame(minHeight: 300)
-                    } else if tracks.isEmpty {
-                        EmptyStateView(icon: "music.note.list", title: "暂无推荐歌曲").frame(minHeight: 300)
-                    } else if displayed.isEmpty {
-                        EmptyStateView(icon: "magnifyingglass", title: "没有匹配的歌曲",
-                                       subtitle: "试试其他歌名、歌手或专辑")
-                            .frame(minHeight: 180)
-                    } else {
-                        MusicTrackPanel(
-                            tracks: displayed,
-                            showsLikeButton: true,
-                            recommendationContext: isDaily && page.provider.supports(.recommendationFeedback) ? .daily : nil,
-                            onRecommendationReduced: { home?.replaceDaily($0, with: $1) }
-                        )
-                    }
-                }
+                MusicTrackPanel(
+                    tracks: displayed,
+                    showsLikeButton: true,
+                    recommendationContext: isDaily && page.provider.supports(.recommendationFeedback) ? .daily : nil,
+                    onRecommendationReduced: { home?.replaceDaily($0, with: $1) }
+                )
             }
         }
         .loadingCrossfade(isLoading)
@@ -1172,66 +1156,10 @@ private struct AggregateSongsPage: View {
         .phoneCoverFlow(title: page.title, tracks: tracks, isLoading: isLoading && error == nil, cover: nil, source: .none, context: nil)
         .modifier(DetailArtworkBackground(artworkURL: tracks.first?.album.picUrl))
         .musicLibraryNavigationTitle(page.title, enabled: true)
-        .task(id: page) {
-            if isDaily { await ExploreCatalog.shared.load() }
-        }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         #endif
-    }
-
-    private var dailyRecommendationShortcuts: some View {
-        let shelves = exploreCatalog.shelves(of: page.provider, tier: .styles)
-        let slots = page.provider.homeDiscoverySlots.filter { slot in
-            let title = page.provider.homeTitle(for: slot).lowercased()
-            return title.contains("新歌") || title.contains("重温")
-        }
-        return Group {
-            if !shelves.isEmpty || !slots.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-                    Text("更多每日推荐")
-                        .font(Theme.Typography.sectionTitle)
-                    ScrollView(.horizontal) {
-                        HStack(spacing: Theme.Spacing.small) {
-                            if !shelves.isEmpty {
-                                NavigationLink(value: Destination.aggregate(.dailyStyles(page.provider))) {
-                                    Label("风格推荐", systemImage: "slider.horizontal.3")
-                                        .frame(minHeight: 42)
-                                        .padding(.horizontal, Theme.Spacing.control)
-                                        .background(.thinMaterial, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            ForEach(slots, id: \.rawValue) { slot in
-                                let title = page.provider.homeTitle(for: slot)
-                                if let content = home?.discovery.contents[slot],
-                                   case .songs(let tracks) = content, !tracks.isEmpty {
-                                    Button {
-                                        player.play(tracks: tracks, source: .none, isRecommendation: true)
-                                    } label: {
-                                        Label(title, systemImage: "play.fill")
-                                            .frame(minHeight: 42)
-                                            .padding(.horizontal, Theme.Spacing.control)
-                                            .background(.thinMaterial, in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                } else {
-                                    NavigationLink(value: Destination.aggregate(.discovery(page.provider, slot))) {
-                                        Label(title, systemImage: "music.note.list")
-                                            .frame(minHeight: 42)
-                                            .padding(.horizontal, Theme.Spacing.control)
-                                            .background(.thinMaterial, in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .scrollIndicators(.hidden)
-                }
-            }
-        }
     }
 
     private func header(_ displayed: [Track]) -> some View {
@@ -1252,6 +1180,19 @@ private struct AggregateSongsPage: View {
                 showsSaveButton: false
             ) {
                 Menu {
+                    if isDaily,
+                       let explore = page.provider.platform as? any PlatformExplore {
+                        let styles = explore.exploreShelves.filter { $0.tier == .styles }
+                        if !styles.isEmpty {
+                            Menu("风格推荐") {
+                                ForEach(styles, id: \.feed.id) { shelf in
+                                    Button(shelf.title) {
+                                        openDestination(.providerPlaylistCategory(page.provider, shelf.title, shelf.feed))
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Menu {
                         Picker("排序方式", selection: $sort) {
                             ForEach(MusicLibrarySort.allCases, id: \.self) { order in

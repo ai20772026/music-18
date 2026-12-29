@@ -20,14 +20,8 @@ struct ExploreCategory: Identifiable, Equatable {
     /// Each platform's shelves (`PlatformExplore`), tier by tier; shelves with one name join.
     @MainActor
     static func all(of providers: [MusicProvider]) -> [ExploreCategory] {
-        var shelves = providers.flatMap { provider in
+        let shelves = providers.flatMap { provider in
             ((provider.platform as? any PlatformExplore)?.exploreShelves ?? []).map { (provider, $0) }
-        }
-        for provider in providers where provider.supports(.recommendedPlaylists)
-            && !shelves.contains(where: {
-                $0.0 == provider && ($0.1.feed == .recommended || $0.1.tier == .recommended)
-            }) {
-            shelves.append((provider, .recommended))
         }
         var result: [ExploreCategory] = []
         for tier in [ExploreTier.recommended, .popular, .curated, .styles] {
@@ -61,19 +55,9 @@ final class ExploreCatalog: ObservableObject {
         return AccountStore.shared.hasAuthCookie ? [] : [AccountStore.shared.provider]
     }
 
-    var categories: [ExploreCategory] {
-        _ = revision
-        return ExploreCategory.all(of: Self.providers)
-    }
+    var categories: [ExploreCategory] { ExploreCategory.all(of: Self.providers) }
 
     func category(titled title: String) -> ExploreCategory? { categories.first { $0.title == title } }
-
-    func shelves(of provider: MusicProvider, tier: ExploreTier? = nil) -> [ExploreShelf] {
-        _ = revision
-        let shelves = (provider.platform as? any PlatformExplore)?.exploreShelves ?? []
-        guard let tier else { return shelves }
-        return shelves.filter { $0.tier == tier }
-    }
 
     func otherCategories(of provider: MusicProvider) -> [ExploreCategory] {
         guard let explore = provider.platform as? any PlatformExplore else { return [] }
@@ -226,14 +210,6 @@ final class ExploreCategoryModel: ObservableObject {
     }
 
     static func request(_ source: ExploreCategory.Source, _ cursor: ExploreCursor) async throws -> ExplorePage {
-        if source.feed == .recommended,
-           source.provider.supports(.recommendedPlaylists),
-           !((source.provider.platform as? any PlatformExplore)?.exploreShelves
-                .contains(where: { $0.feed == .recommended || $0.tier == .recommended }) ?? false) {
-            return try await MusicProviderContext.scope(source.provider) {
-                .init(playlists: try await PlatformCatalogStore.shared.recommendedPlaylists(limit: 100), next: nil)
-            }
-        }
         guard let explore = source.provider.platform as? any PlatformExplore else { throw MusicProviderError.unsupported }
         return try await MusicProviderContext.scope(source.provider) { try await explore.explorePage(source.feed, cursor: cursor) }
     }

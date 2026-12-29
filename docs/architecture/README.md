@@ -7,7 +7,6 @@
 - [播放链路](playback-pipeline.md)：本地优先、音源模式、多平台与自定义音源同时查询、自动降级与重试
 - [统一音质名称与码率显示](unified-audio-quality.md)
 - [首页](home-page.md)：多平台聚合的版块与加载方式
-- [探索页](explore-page.md)：推荐歌单、平台分类、排行榜及分页状态
 - [AutoMix 实现说明](automix-spec.md)
 - [输出设备与 AirPlay](automix-airplay.md)
 - [iCloud 同步](icloud-sync/icloud-sync.md)

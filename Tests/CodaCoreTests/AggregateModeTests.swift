@@ -40,26 +40,8 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         let scenes = QishuiListeningScene.preferences + [.init(title: "深夜 EMO", mode: "scene_mode_emo", sceneID: 7)]
         QishuiSceneCache.save(scenes, userID: "a", defaults: defaults)
-        QishuiSceneCache.save([.init(title: "熟悉", mode: "familiar", sceneID: nil)],
-                              provider: .qq, userID: "a", defaults: defaults)
         #expect(QishuiSceneCache.load(userID: "a", defaults: defaults) == scenes)
         #expect(QishuiSceneCache.load(userID: "b", defaults: defaults).isEmpty)
-        #expect(QishuiSceneCache.load(provider: .qq, userID: "a", defaults: defaults)
-                == [.init(title: "熟悉", mode: "familiar", sceneID: nil)])
-    }
-
-    @MainActor @Test func listeningModesSeparateFeaturedAndAdditionalModes() {
-        let scenes = [
-            QishuiListeningScene(title: "默认模式", mode: "default", sceneID: nil),
-            QishuiListeningScene(title: "熟悉模式", mode: "familiar", sceneID: nil),
-            QishuiListeningScene(title: "探索模式", mode: "explore", sceneID: nil),
-            QishuiListeningScene(title: "夜间", mode: "night", sceneID: 9),
-        ]
-        #expect(AggregateProviderHome.featuredListeningScenes(for: .qq, available: scenes) == Array(scenes.prefix(3)))
-        #expect(AggregateProviderHome.otherListeningScenes(for: .qq, available: scenes) == [scenes[3]])
-        #expect(AggregateProviderHome.featuredListeningScenes(for: .qishui, available: [scenes[3]])
-                == QishuiListeningScene.preferences)
-        #expect(AggregateProviderHome.otherListeningScenes(for: .qishui, available: scenes) == [scenes[2], scenes[3]])
     }
 
     @MainActor @Test func featuredCardsStillLoadingKeepTheirPlace() {

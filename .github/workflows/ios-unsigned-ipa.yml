@@ -37,26 +37,11 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
-      - name: Resolve Swift packages (retry transient downloads)
-        run: |
-          for attempt in 1 2 3; do
-            if xcodebuild -resolvePackageDependencies \
-              -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
-              -derivedDataPath "$RUNNER_TEMP/ios-derived-data"; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              sleep "$((attempt * 15))"
-            fi
-          done
-          exit 1
-
       - name: Build unsigned iOS app
         run: |
           xcodebuild -workspace ios/CodaIOS.xcworkspace -scheme CodaIOS \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ios-derived-data" \
-            -disableAutomaticPackageResolution \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
             DEVELOPMENT_TEAM= MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" build

@@ -59,46 +59,12 @@ private struct IOSProviderRecommendationCard: View {
     @ObservedObject private var player = PlayerService.shared
 
     private var provider: MusicProvider { home.provider }
-    private var isLoadingOptions: Bool {
-        !home.hasLoaded || home.isLoadingDaily || home.discovery.isLoading
-            || home.isLoadingScenes || home.suggestions.isLoading || home.isLoadingCatalog
-    }
-    private var optionsError: String? {
-        home.dailyError ?? home.scenesError ?? home.catalogError
-            ?? home.suggestions.songError ?? home.suggestions.artistError ?? home.suggestions.likedError
-            ?? (home.discovery.failedSlots.isEmpty ? nil : String(localized: "推荐加载失败，请重试"))
-    }
 
     private var options: [AggregateFeature] {
-        guard !provider.isBilibiliSearchProvider else { return bilibiliOptions }
-        var result = features.map { feature in
-            if case .open(.aggregate(.daily)) = feature.action,
-               ["qq", "kugou"].contains(provider.rawValue), !feature.tracks.isEmpty {
-                return AggregateFeature(
-                    id: feature.id,
-                    provider: feature.provider,
-                    coverURL: feature.coverURL,
-                    headline: dailyFeatureTitle,
-                    caption: feature.caption,
-                    detail: feature.detail,
-                    action: .playTracks,
-                    tracks: feature.tracks
-                )
-            }
-            guard let id = feature.playlistID,
-                  case .open(.playlist) = feature.action,
-                  isDirectPlayPlaylist(feature.headline) else { return feature }
-            return AggregateFeature(
-                id: feature.id,
-                provider: feature.provider,
-                coverURL: feature.coverURL,
-                headline: feature.headline,
-                caption: feature.caption,
-                detail: feature.detail,
-                action: .playPlaylist(id, feature.headline),
-                tracks: feature.tracks
-            )
+        if provider.isBilibiliSearchProvider {
+            return bilibiliOptions
         }
+        var result = features
         if let slot = provider.homeDiscoverySlots.first(where: {
             !provider.showsSongRows($0) && $0 != .radios
         }) {
@@ -108,143 +74,11 @@ private struct IOSProviderRecommendationCard: View {
                 destination: .aggregate(.discovery(provider, slot)),
                 to: &result
             )
-        } else if let shelf = ExploreCatalog.shared.shelves(of: provider).first(where: {
-            $0.feed == .recommended || $0.tier == .recommended
-        }) {
-            appendOption(
-                title: shelf.title,
-                id: "playlists:\(provider.rawValue)",
-                destination: .providerPlaylistCategory(provider, shelf.title, shelf.feed),
-                to: &result
-            )
-        } else if provider.supports(.recommendedPlaylists) {
+        } else {
             appendOption(
                 title: "推荐歌单",
                 id: "playlists:\(provider.rawValue)",
-                destination: .providerPlaylistCategory(provider, "推荐歌单", .recommended),
-                to: &result
-            )
-        }
-        if provider.supports(.dailySongs),
-           !(["qq", "kugou"].contains(provider.rawValue) && home.daily.isEmpty) {
-            appendAction(
-                title: dailyFeatureTitle,
-                id: "daily:\(home.id)",
-                caption: "每日推荐",
-                action: ["qq", "kugou"].contains(provider.rawValue)
-                    ? .playTracks : .open(.aggregate(.daily(provider))),
-                tracks: ["qq", "kugou"].contains(provider.rawValue) ? home.daily : [],
-                to: &result
-            )
-        }
-        if provider.homeModules.contains(.scenes) {
-            result.removeAll {
-                if case .listeningScene(let owner, _) = $0.action { return owner == provider }
-                return false
-            }
-            let preferred = AggregateProviderHome.featuredListeningScenes(for: provider, available: home.scenes)
-            result.append(contentsOf: preferred.map { scene in
-                AggregateFeature(
-                    id: "scene:\(provider.rawValue):\(scene.id)",
-                    provider: provider,
-                    coverURL: nil,
-                    headline: scene.title,
-                    caption: String(localized: "听歌模式"),
-                    detail: provider.name,
-                    action: .listeningScene(provider, scene)
-                )
-            })
-            if !AggregateProviderHome.otherListeningScenes(for: provider, available: home.scenes).isEmpty
-                || home.isLoadingScenes {
-                appendAction(
-                    title: "其他模式",
-                    id: "other-scenes:\(provider.rawValue)",
-                    caption: "更多听歌模式",
-                    action: .open(.aggregate(.qishuiModes(provider))),
-                    to: &result
-                )
-            }
-        }
-        if provider.homeContinuousMix == .personalFM && home.isSignedIn {
-            appendAction(
-                title: personalMixTitle,
-                id: "fm:\(home.id)",
-                caption: "连续推荐",
-                action: .fm(provider),
-                to: &result
-            )
-        } else if provider.homeContinuousMix == .guessYouLike && home.isSignedIn {
-            appendAction(
-                title: "猜你喜欢",
-                id: "fm:\(home.id)",
-                caption: "连续推荐",
-                action: provider == .qq ? .qqScene : .fm(provider),
-                to: &result
-            )
-        }
-        if provider == .netease, provider.supports(.intelligenceList), home.isSignedIn,
-           AggregateMode.shared.likedPlaylist(of: provider) != nil {
-            appendAction(
-                title: "心动模式",
-                id: "heartbeat:\(home.id)",
-                caption: "根据收藏歌曲连续推荐",
-                action: .heartbeat(provider),
-                to: &result
-            )
-        }
-        for slot in home.songSlots {
-            let tracks: [Track]
-            if case .songs(let items) = home.discovery.contents[slot] {
-                tracks = items
-            } else {
-                tracks = []
-            }
-            appendAction(
-                title: provider.homeTitle(for: slot),
-                id: "feed:\(provider.rawValue):\(slot.rawValue)",
-                caption: "平台推荐",
-                action: tracks.isEmpty ? .open(.aggregate(.discovery(provider, slot))) : .playTracks,
-                tracks: tracks,
-                to: &result
-            )
-        }
-        if case .playlists(let radios) = home.discovery.contents[.radios] {
-            for radio in radios {
-                appendAction(
-                    title: radio.name,
-                    id: "radio:\(provider.rawValue):\(radio.id)",
-                    caption: radio.copywriter ?? "电台",
-                    action: .playPlaylist(radio.id, radio.name),
-                    to: &result
-                )
-            }
-        }
-        if !home.suggestions.songTracks.isEmpty {
-            appendAction(
-                title: "相似歌曲",
-                id: "similar-songs:\(home.id)",
-                caption: "根据当前歌曲推荐",
-                action: .playTracks,
-                tracks: home.suggestions.songTracks,
-                to: &result
-            )
-        } else if !home.suggestions.likedTracks.isEmpty {
-            appendAction(
-                title: "相似歌曲",
-                id: "similar-songs:\(home.id)",
-                caption: "根据喜爱的歌曲推荐",
-                action: .playTracks,
-                tracks: home.suggestions.likedTracks,
-                to: &result
-            )
-        }
-        if !home.suggestions.artistTracks.isEmpty {
-            appendAction(
-                title: "相似艺人",
-                id: "similar-artists:\(home.id)",
-                caption: "播放相似艺人的热门歌曲",
-                action: .playTracks,
-                tracks: home.suggestions.artistTracks,
+                destination: .platformPlaylists(provider),
                 to: &result
             )
         }
@@ -256,61 +90,7 @@ private struct IOSProviderRecommendationCard: View {
                 to: &result
             )
         }
-        for playlist in home.featuredPlaylists
-        where isDirectPlayPlaylist(playlist.name) && !result.contains(where: { $0.playlistID == playlist.id }) {
-            appendAction(
-                title: playlist.name,
-                id: "direct-playlist:\(provider.rawValue):\(playlist.id)",
-                caption: playlist.copywriter ?? "平台推荐",
-                action: .playPlaylist(playlist.id, playlist.name),
-                to: &result
-            )
-        }
         return result
-    }
-
-    private var personalMixTitle: String {
-        switch provider.rawValue {
-        case "netease": return "私人漫游"
-        case "kugou": return "私人漫游"
-        case "spotify": return "AI DJ"
-        case "youtube", "youtube_music": return "Radio"
-        default: return "私人 FM"
-        }
-    }
-
-    private var dailyFeatureTitle: String {
-        provider == .qq ? "每日30首" : home.dailyTitle
-    }
-
-    private func isDirectPlayPlaylist(_ title: String) -> Bool {
-        let terms: [String]
-        switch provider.rawValue {
-        case "spotify":
-            terms = ["daily mix", "discover weekly", "release radar", "radio", "daylist", "time capsule", "daily drive", "ai dj"]
-        case "youtube", "youtube_music":
-            terms = ["supermix", "discover mix", "new release mix", "my mix", "artist mix", "genre mix", "activity mix", "radio"]
-        case "apple_music":
-            terms = ["favorites mix", "new music mix", "chill mix", "get up", "station", "radio", "apple music 1"]
-        case "qq":
-            terms = ["猜你喜欢", "每日30", "百万收藏", "歌手漫游", "新歌推荐"]
-        case "kugou":
-            terms = ["猜你喜欢", "每日推荐", "百万收藏", "热藏", "新歌推荐", "热歌", "私人漫游"]
-        case "qishui":
-            terms = ["场景电台", "新歌推荐", "猜你喜欢"]
-        case "bodian":
-            terms = ["猜你喜欢", "场景电台", "新歌推荐"]
-        case "kuwo":
-            terms = ["新歌推荐", "重温推荐", "私人 fm", "个性电台"]
-        case "migu":
-            terms = [
-                "私人 fm", "ai 听荐", "ai听荐", "猜你喜欢", "电台", "宝藏歌曲",
-                "you 乐电台", "上瘾电台", "听见不同", "个推单曲",
-            ]
-        default:
-            return false
-        }
-        return terms.contains { title.localizedCaseInsensitiveContains($0) }
     }
 
     private var bilibiliOptions: [AggregateFeature] {
@@ -352,7 +132,7 @@ private struct IOSProviderRecommendationCard: View {
                         .font(Theme.Typography.secondary)
                         .foregroundStyle(.white.opacity(0.82))
                         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                } else if isLoadingOptions {
+                } else {
                     VStack(spacing: Theme.Spacing.small) {
                         ForEach(0..<4, id: \.self) { _ in
                             SkeletonView(cornerRadius: Theme.Radius.standard)
@@ -360,21 +140,6 @@ private struct IOSProviderRecommendationCard: View {
                         }
                     }
                     .accessibilityLabel("正在加载推荐")
-                } else {
-                    VStack(spacing: Theme.Spacing.small) {
-                        Text(optionsError ?? String(localized: "暂无推荐内容"))
-                            .font(Theme.Typography.secondary)
-                            .foregroundStyle(.white.opacity(0.82))
-                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        if optionsError != nil {
-                            Button("重试", systemImage: "arrow.clockwise") {
-                                Task { await home.load(force: true) }
-                            }
-                            .font(Theme.Typography.caption.weight(.medium))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
                 }
             } else {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
@@ -405,7 +170,11 @@ private struct IOSProviderRecommendationCard: View {
 
     private func option(_ feature: AggregateFeature) -> some View {
         Button {
-            if case .open(let destination) = feature.action {
+            if case .open(.aggregate(.daily(_))) = feature.action,
+               provider != .kugou, provider != .qishui {
+                openDestination(.aggregate(.daily(provider)))
+            } else if case .open(let destination) = feature.action,
+                      feature.tracks.isEmpty, feature.playlistID == nil {
                 openDestination(destination)
             } else {
                 play(feature)
@@ -457,33 +226,10 @@ private struct IOSProviderRecommendationCard: View {
         ))
     }
 
-    private func appendAction(
-        title: String,
-        id: String,
-        caption: String,
-        action: AggregateFeatureAction,
-        tracks: [Track] = [],
-        to options: inout [AggregateFeature]
-    ) {
-        guard !options.contains(where: { $0.id == id }) else { return }
-        options.append(AggregateFeature(
-            id: id,
-            provider: provider,
-            coverURL: tracks.first?.album.picUrl?.resizedImageURL(512),
-            headline: title,
-            caption: caption,
-            detail: provider.name,
-            action: action,
-            tracks: tracks
-        ))
-    }
-
     private func canPlay(_ feature: AggregateFeature) -> Bool {
         switch feature.action {
-        case .fm, .qqScene, .listeningScene, .heartbeat, .playPlaylist:
+        case .fm, .qqScene, .qishuiScene(_), .platformScene(_, _), .roamingMode(_, _), .similarArtists(_):
             return true
-        case .playTracks:
-            return !feature.tracks.isEmpty
         case .open:
             return !feature.tracks.isEmpty || feature.playlistID != nil
         }
@@ -495,15 +241,14 @@ private struct IOSProviderRecommendationCard: View {
             player.startFM(provider: provider)
         case .qqScene:
             player.startFM(provider: .qq, qqScene: .guessYouLike)
-        case .listeningScene(let provider, let scene):
-            player.playListeningScene(scene, provider: provider)
-        case .heartbeat(let provider):
-            AggregateFeaturePlayback.startHeartbeat(provider: provider, player: player)
-        case .playTracks:
-            guard !feature.tracks.isEmpty else { return }
-            player.play(tracks: feature.tracks, source: .none, isRecommendation: true)
-        case .playPlaylist(let id, let title):
-            player.play(context: .playlist(id: id, name: title), isRecommendation: true)
+        case .qishuiScene(let scene):
+            player.playQishuiScene(scene)
+        case .platformScene(let provider, let scene):
+            AggregateFeaturePlayback.playScene(provider: provider, scene: scene)
+        case .roamingMode(let provider, let modeID):
+            AggregateFeaturePlayback.playMode(provider: provider, modeID: modeID)
+        case .similarArtists(let provider):
+            AggregateFeaturePlayback.playSimilarArtists(provider: provider)
         case .open(let destination):
             if !feature.tracks.isEmpty {
                 player.play(tracks: feature.tracks, source: .none, isRecommendation: true)
@@ -517,9 +262,9 @@ private struct IOSProviderRecommendationCard: View {
 
     private func icon(for feature: AggregateFeature) -> String {
         switch feature.action {
-        case .fm, .qqScene, .listeningScene, .heartbeat: "waveform"
-        case .playTracks, .playPlaylist: "play.fill"
-        case .open(.aggregate(.daily)): "sun.max"
+        case .fm, .qqScene, .qishuiScene(_), .platformScene(_, _), .roamingMode(_, _): "waveform"
+        case .similarArtists(_): "person.2.wave.2"
+        case .open(.aggregate(.daily(_))): "sun.max"
         case .open(.radarPlaylist): "dot.radiowaves.left.and.right"
         case .open(.providerToplists): "chart.bar"
         default: "music.note.list"

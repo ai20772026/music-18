@@ -19,27 +19,27 @@ struct QishuiListeningScene: Identifiable, Codable, Hashable {
 /// The last known modes, shown at once while fresh ones load.
 enum QishuiSceneCache {
     private static func key(provider: MusicProvider, userID: String) -> String {
-        provider == .qishui ? "qishui.scenes.v1.\(userID)" : "\(provider.rawValue).scenes.v1.\(userID)"
+        if provider == .qishui { return "qishui.scenes.v1.\(userID)" }
+        return "\(provider.rawValue).scenes.v1.\(userID)"
     }
 
-    static func load(provider: MusicProvider, userID: String,
-                     defaults: UserDefaults = .standard) -> [QishuiListeningScene] {
+    static func load(
+        provider: MusicProvider = .qishui,
+        userID: String,
+        defaults: UserDefaults = .standard
+    ) -> [QishuiListeningScene] {
         guard let data = defaults.data(forKey: key(provider: provider, userID: userID)) else { return [] }
         return (try? JSONDecoder().decode([QishuiListeningScene].self, from: data)) ?? []
     }
 
-    static func load(userID: String, defaults: UserDefaults = .standard) -> [QishuiListeningScene] {
-        load(provider: .qishui, userID: userID, defaults: defaults)
-    }
-
-    static func save(_ scenes: [QishuiListeningScene], provider: MusicProvider, userID: String,
-                     defaults: UserDefaults = .standard) {
+    static func save(
+        _ scenes: [QishuiListeningScene],
+        provider: MusicProvider = .qishui,
+        userID: String,
+        defaults: UserDefaults = .standard
+    ) {
         guard let data = try? JSONEncoder().encode(scenes) else { return }
         defaults.set(data, forKey: key(provider: provider, userID: userID))
-    }
-
-    static func save(_ scenes: [QishuiListeningScene], userID: String, defaults: UserDefaults = .standard) {
-        save(scenes, provider: .qishui, userID: userID, defaults: defaults)
     }
 }
 
@@ -66,8 +66,8 @@ struct QishuiPlayedMedia {
     let duration: Int
     let milliseconds: Int
 
-    init?(track: Track?, position: TimeInterval, provider: MusicProvider = .qishui) {
-        guard let track, let song = track.platformSong, song.source == provider else { return nil }
+    init?(track: Track?, position: TimeInterval) {
+        guard let track, let song = track.platformSong, song.source == .qishui else { return nil }
         let id = song.qishui?.trackID ?? song.platformHandle
         guard !id.isEmpty, track.duration.isFinite, position.isFinite, position > 0 else { return nil }
         self.id = id
@@ -81,7 +81,7 @@ struct QishuiPlayedMedia {
     }
 }
 
-/// Listening scenes and continuous scene/radio feeds through the legacy Qishui queue contract.
+/// Listening scenes and continuous scene/radio feeds (Qishui's home modes).
 @MainActor
 protocol PlatformQishuiFeed: MusicPlatform {
     func listeningScenes() async throws -> [QishuiListeningScene]
@@ -104,18 +104,17 @@ final class QishuiQueueContinuation {
         history.removeAll()
     }
 
-    func record(_ track: Track?, position: TimeInterval, provider: MusicProvider = .qishui) {
-        guard let media = QishuiPlayedMedia(track: track, position: position, provider: provider) else { return }
+    func record(_ track: Track?, position: TimeInterval) {
+        guard let media = QishuiPlayedMedia(track: track, position: position) else { return }
         history.removeAll { $0.id == media.id }
         history.insert(media, at: 0)
         if history.count > 20 { history.removeLast() }
     }
 
-    func load(_ state: QishuiFeedState, provider: MusicProvider = .qishui,
-              excluding tracks: [Track], played: [QishuiPlayedMedia]? = nil,
+    func load(_ state: QishuiFeedState, excluding tracks: [Track], played: [QishuiPlayedMedia]? = nil,
               replacingExisting: Bool = false,
               completion: @escaping (Result<(tracks: [Track], state: QishuiFeedState), Error>) -> Void) {
-        guard let feed = provider.platform as? any PlatformQishuiFeed else {
+        guard let feed = MusicProvider.qishui.platform as? any PlatformQishuiFeed else {
             completion(.failure(MusicProviderError.unsupported))
             return
         }
@@ -125,14 +124,14 @@ final class QishuiQueueContinuation {
             return
         }
         let ids = Set(tracks.compactMap { track -> String? in
-            guard let song = track.platformSong, song.source == provider else { return nil }
+            guard let song = track.platformSong, song.source == .qishui else { return nil }
             return song.qishui?.trackID ?? song.platformHandle
         })
         let played = played ?? history
         task = Task {
             defer { if !Task.isCancelled { task = nil } }
             do {
-                let page = try await MusicProviderContext.scope(provider) {
+                let page = try await MusicProviderContext.scope(.qishui) {
                     try await feed.continueQishuiFeed(state, excluding: ids, played: played)
                 }
                 try Task.checkCancellation()

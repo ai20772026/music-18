@@ -9,37 +9,23 @@ enum PlaySource: Codable, Equatable {
     case cloud
     case none
     case qishuiFeed(QishuiFeedState, playlistID: Int?)
-    case listeningFeed(MusicProvider, QishuiFeedState, playlistID: Int?)
 
     var sourceID: Int {
         switch self {
         case .playlist(let id), .album(let id), .artist(let id): return id
-        case .qishuiFeed(_, let playlistID), .listeningFeed(_, _, let playlistID): return playlistID ?? 0
+        case .qishuiFeed(_, let playlistID): return playlistID ?? 0
         default: return 0
         }
     }
 
     var qishuiFeed: QishuiFeedState? {
-        switch self {
-        case .qishuiFeed(let feed, _), .listeningFeed(_, let feed, _): return feed
-        default: return nil
-        }
-    }
-
-    var listeningFeedProvider: MusicProvider? {
-        switch self {
-        case .qishuiFeed: return .qishui
-        case .listeningFeed(let provider, _, _): return provider
-        default: return nil
-        }
+        if case .qishuiFeed(let feed, _) = self { return feed }
+        return nil
     }
 
     func withQishuiFeed(_ feed: QishuiFeedState) -> Self {
-        switch self {
-        case .qishuiFeed(_, let playlistID): return .qishuiFeed(feed, playlistID: playlistID)
-        case .listeningFeed(let provider, _, let playlistID): return .listeningFeed(provider, feed, playlistID: playlistID)
-        default: return self
-        }
+        guard case .qishuiFeed(_, let playlistID) = self else { return self }
+        return .qishuiFeed(feed, playlistID: playlistID)
     }
 }
 
