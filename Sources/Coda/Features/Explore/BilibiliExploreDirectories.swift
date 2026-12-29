@@ -1,22 +1,8 @@
 import SwiftUI
 
 enum BilibiliExploreDirectories {
-    static let playlists = [
-        "热门华语新歌", "2026 热歌榜", "抖音 BGM 合集", "全网高分单曲",
-        "循环不腻，深夜治愈", "通勤单曲循环", "睡前轻音乐", "开车专用",
-        "自习专注", "微醺氛围感", "独处慢歌", "华语流行",
-        "R&B", "复古 disco", "citypop", "独立民谣", "日系 ACG",
-        "韩流", "欧美摇滚", "lofi hiphop", "纯音乐 OST",
-        "无损高音质", "现场 live 合集", "acoustic 不插电", "remix 混音",
-        "纯伴奏", "老歌重制", "精选无损歌单", "高音质合集", "官方正版音源合集"
-    ]
-
-    static let charts = [
-        "热歌榜", "原创榜", "新歌榜", "音乐区热门榜", "综合热门榜",
-        "国创音乐榜", "翻唱榜", "电音榜", "演奏榜", "音乐现场榜", "VOCALOID 榜",
-        "原创音乐分区榜", "翻唱分区榜", "电音分区榜", "演奏分区榜",
-        "音乐现场分区榜", "VOCALOID 分区榜", "音乐教学分区榜", "乐评分区榜", "音乐综合分区榜"
-    ]
+    static let playlists: [String] = []
+    static let charts: [String] = []
 }
 
 struct BilibiliPlaylistCategoriesView: View {
@@ -32,6 +18,12 @@ struct BilibiliPlaylistCategoriesView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, Theme.Spacing.component)
+                }
+                if categories.isEmpty {
+                    EmptyStateView(icon: "music.note.list",
+                                   title: "暂无可用歌单分类",
+                                   subtitle: "当前 Bilibili 插件未提供其他歌单分类接口")
+                        .padding(.vertical, Theme.Spacing.section)
                 }
                 PlayerClearanceSpacer()
             }
@@ -88,6 +80,12 @@ struct BilibiliChartsView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, Theme.Spacing.component)
+                }
+                if BilibiliExploreDirectories.charts.isEmpty {
+                    EmptyStateView(icon: "chart.bar",
+                                   title: "暂无可用排行榜",
+                                   subtitle: "当前 Bilibili 插件未提供独立排行榜接口")
+                        .padding(.vertical, Theme.Spacing.section)
                 }
                 PlayerClearanceSpacer()
             }

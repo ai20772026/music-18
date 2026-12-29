@@ -1,5 +1,6 @@
 import SwiftUI
 
+// CUSTOM: coda02-port - chart pages render only provider API results or a real empty state.
 /// Every aggregated platform's charts, one two-row cover shelf per platform.
 struct ToplistsView: View {
     @EnvironmentObject private var account: AccountStore
@@ -120,6 +121,8 @@ struct ProviderToplistsView: View {
                             .buttonStyle(.plain)
                         }
                     }
+                } else if model.toplistsByProvider[provider] != nil {
+                    EmptyStateView(icon: "chart.bar", title: "暂无可用排行榜")
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 }

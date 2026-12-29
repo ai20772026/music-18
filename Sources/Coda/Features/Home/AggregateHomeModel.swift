@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 
+// CUSTOM: coda02-port - preferred scene names come from the platform response.
 /// One enabled platform's recommendations on the aggregated home page.
 @MainActor
 final class AggregateProviderHome: ObservableObject, Identifiable {
@@ -286,24 +287,12 @@ enum AggregateRecommendationModes {
         if provider == .qishui {
             return QishuiListeningScene.preferences
         }
-        if provider == .bodian, !available.isEmpty {
-            return available.filter {
-                let mode = $0.mode.lowercased()
-                let title = $0.title.lowercased()
-                return mode.contains("default") || mode.contains("familiar") || mode.contains("explore")
-                    || title.contains("默认") || title.contains("熟悉") || title.contains("探索")
-            }
-        }
-        let presets: [(String, Set<String>)] = [
-            ("默认模式", ["default", "默认", "默认模式"]),
-            ("熟悉模式", ["familiar", "熟悉", "熟悉模式"]),
-            ("探索模式", ["explore", "fresh", "new", "探索", "探索模式", "新鲜", "新鲜模式"])
-        ]
-        return presets.compactMap { title, ids in
-            guard let scene = available.first(where: {
-                ids.contains($0.mode.lowercased()) || ids.contains($0.title.lowercased())
-            }) else { return nil }
-            return QishuiListeningScene(title: title, mode: scene.mode, sceneID: scene.sceneID)
+        return available.filter {
+            let mode = $0.mode.lowercased()
+            let title = $0.title.lowercased()
+            return mode == "default" || mode == "familiar" || mode == "explore"
+                || title == "默认" || title == "熟悉" || title == "探索"
+                || title == "默认模式" || title == "熟悉模式" || title == "探索模式"
         }
     }
 }

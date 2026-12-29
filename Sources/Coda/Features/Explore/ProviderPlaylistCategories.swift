@@ -1,5 +1,6 @@
 import SwiftUI
 
+// CUSTOM: coda02-port - category rows come only from PlatformExplore or a real empty state.
 struct ProviderPlaylistCategoriesView: View {
     let provider: MusicProvider
     @ObservedObject private var catalog = ExploreCatalog.shared
