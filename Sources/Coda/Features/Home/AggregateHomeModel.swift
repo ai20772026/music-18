@@ -279,16 +279,6 @@ enum AggregateFeatureAction: Hashable {
 }
 
 enum AggregateRecommendationModes {
-    static func quickModes(for provider: MusicProvider) -> [(title: String, id: String)] {
-        guard provider == .netease || provider == .qq || provider == .kugou
-                || provider.rawValue == "kuwo" else { return [] }
-        return [
-            ("默认模式", "fm:default"),
-            ("熟悉模式", "familiar"),
-            ("探索模式", "similar")
-        ]
-    }
-
     static func preferredScenes(
         for provider: MusicProvider,
         available: [QishuiListeningScene]
@@ -492,11 +482,8 @@ final class AggregateHomeModel: ObservableObject {
         var seenCovers = Set<String>()
         let dailyCovers = home.daily.compactMap(\.album.picUrl).filter { !$0.isEmpty && seenCovers.insert($0).inserted }
         let dailyCover = dailyCovers.first?.resizedImageURL(512)
-        // Playlists past the fourth have no card of their own in this row.
-        let continuousCover = (dailyCovers.dropFirst().first ?? home.featuredPlaylists.dropFirst(4).first?.coverURL
-            ?? dailyCovers.first ?? home.featuredPlaylists.first?.coverURL
-            // Qishui recommends neither songs nor playlists here; use the account's own.
-            ?? AggregateMode.shared.playlists(of: provider).lazy.compactMap(\.coverURL).first)?.resizedImageURL(512)
+        let continuousCover = dailyCovers.dropFirst().first?.resizedImageURL(512)
+            ?? dailyCover
         if !home.daily.isEmpty {
             mixes.append(.init(id: "daily:\(home.id)", provider: provider, coverURL: dailyCover,
                                headline: provider == .qq ? String(localized: "每日30首") : home.dailyTitle,
@@ -534,49 +521,16 @@ final class AggregateHomeModel: ObservableObject {
             mixes.append(.init(id: "fm:\(home.id)", provider: provider, coverURL: continuousCover,
                                headline: String(localized: "猜你喜欢"), caption: String(localized: "连续推荐"),
                                detail: String(localized: "根据你的口味，一首接一首"), action: .qqScene))
-            mixes += AggregateRecommendationModes.quickModes(for: provider).map { mode in
-                AggregateFeature(
-                    id: "mode:\(provider.rawValue):\(mode.id)",
-                    provider: provider,
-                    coverURL: continuousCover,
-                    headline: mode.title,
-                    caption: String(localized: "听歌模式"),
-                    detail: provider.name,
-                    action: .roamingMode(provider, mode.id)
-                )
-            }
         case .personalFM:
-            let quickModes = AggregateRecommendationModes.quickModes(for: provider)
-            if quickModes.isEmpty {
+            if provider == .netease || provider == .kugou || provider.rawValue == "kuwo"
+                || provider.homeModules.contains(.scenes) {
+                break
+            } else {
                 mixes.append(.init(id: "fm:\(home.id)", provider: provider, coverURL: continuousCover,
                                    headline: String(localized: "私人漫游"), caption: String(localized: "连续推荐"),
                                    detail: String(localized: "根据你的口味，一首接一首"), action: .fm(provider)))
-            } else {
-                mixes += quickModes.map { mode in
-                    AggregateFeature(
-                        id: "mode:\(provider.rawValue):\(mode.id)",
-                        provider: provider,
-                        coverURL: continuousCover,
-                        headline: mode.title,
-                        caption: String(localized: "听歌模式"),
-                        detail: provider.name,
-                        action: .roamingMode(provider, mode.id)
-                    )
-                }
             }
         case nil: break
-        }
-        if !AggregateRecommendationModes.quickModes(for: provider).isEmpty,
-           !mixes.contains(where: { $0.id == "other-scenes:\(provider.rawValue)" }) {
-            mixes.append(AggregateFeature(
-                id: "other-scenes:\(provider.rawValue)",
-                provider: provider,
-                coverURL: continuousCover,
-                headline: String(localized: "其他模式"),
-                caption: String(localized: "更多听歌模式"),
-                detail: provider.name,
-                action: .open(.aggregate(.qishuiModes(provider)))
-            ))
         }
         if home.isSignedIn, provider == .netease, provider.supports(.intelligenceList) {
             mixes.append(AggregateFeature(
@@ -636,37 +590,9 @@ final class AggregateHomeModel: ObservableObject {
                 tracks: tracks
             ))
         }
-        var covers = home.radars.prefix(3).map { radar in
-            AggregateFeature(id: "radar:\(radar.id)", provider: provider,
-                             coverURL: radar.coverURL?.resizedImageURL(512), headline: radar.title,
-                             caption: String(localized: "专属雷达"),
-                             detail: radar.subtitle ?? String(localized: "为你推荐的专属雷达"),
-                             action: .open(.radarPlaylist(radar.id)))
-        }
-        let known = Set(home.radars.map(\.id))
-        covers += home.featuredPlaylists.filter { !known.contains($0.id) }.prefix(max(0, 4 - covers.count)).map { playlist in
-            AggregateFeature(id: "playlist:\(playlist.id)", provider: provider,
-                             coverURL: playlist.coverURL?.resizedImageURL(512), headline: playlist.name,
-                             caption: String(localized: "推荐歌单"),
-                             detail: playlist.copywriter ?? playlist.creator?.nickname ?? provider.name,
-                             action: .open(.playlist(playlist.id)))
-        }
         var mixSlots = mixes.map(AggregateFeatureSlot.card)
         if home.awaitsDaily { mixSlots.insert(.placeholder(id: "daily:\(home.id)"), at: 0) }
-        // Radars come before playlists: until they answer, no cover has a settled place.
-        var coverSlots = home.awaitsRadars ? [] : covers.map(AggregateFeatureSlot.card)
-        if home.awaitsRadars || home.awaitsFeaturedPlaylists {
-            for index in coverSlots.count..<max(coverSlots.count, 4) {
-                coverSlots.append(.placeholder(id: "cover\(index):\(home.id)"))
-            }
-        }
-        // Recommended songs, playlist, recommended songs, playlist…
-        var result: [AggregateFeatureSlot] = []
-        for index in 0..<max(mixSlots.count, coverSlots.count) {
-            if mixSlots.indices.contains(index) { result.append(mixSlots[index]) }
-            if coverSlots.indices.contains(index) { result.append(coverSlots[index]) }
-        }
-        return result
+        return mixSlots
     }
 
     static func artists(in tracks: [Track], limit: Int = 6) -> String {

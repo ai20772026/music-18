@@ -12,7 +12,10 @@ struct IOSAggregateRecommendationPage: View {
     }
 
     private var featuresByProvider: [MusicProvider: [AggregateFeature]] {
-        Dictionary(grouping: model.featureSlots.compactMap(\.feature), by: \.provider)
+        Dictionary(
+            grouping: model.featureSlots.compactMap(\.feature).filter { $0.playlistID == nil },
+            by: \.provider
+        )
     }
 
     var body: some View {
@@ -60,37 +63,20 @@ private struct IOSProviderRecommendationCard: View {
 
     private var provider: MusicProvider { home.provider }
 
+    private var isLoadingRecommendations: Bool {
+        let hasSongDiscovery = provider.homeModules.contains { module in
+            guard case .discovery(let slot) = module else { return false }
+            return provider.showsSongRows(slot)
+        }
+        return home.isLoadingDaily || home.isLoadingScenes || home.isLoadingCatalog
+            || home.suggestions.isLoading || (hasSongDiscovery && home.discovery.isLoading)
+    }
+
     private var options: [AggregateFeature] {
         if provider.isBilibiliSearchProvider {
             return bilibiliOptions
         }
-        var result = features
-        if let slot = provider.homeDiscoverySlots.first(where: {
-            !provider.showsSongRows($0) && $0 != .radios
-        }) {
-            appendOption(
-                title: provider.homeTitle(for: slot),
-                id: "discovery:\(provider.rawValue):\(slot.rawValue)",
-                destination: .aggregate(.discovery(provider, slot)),
-                to: &result
-            )
-        } else {
-            appendOption(
-                title: "推荐歌单",
-                id: "playlists:\(provider.rawValue)",
-                destination: .platformPlaylists(provider),
-                to: &result
-            )
-        }
-        if provider.supports(.toplists) {
-            appendOption(
-                title: "排行榜",
-                id: "toplists:\(provider.rawValue)",
-                destination: .providerToplists(provider),
-                to: &result
-            )
-        }
-        return result
+        return features.filter { $0.playlistID == nil }
     }
 
     private var bilibiliOptions: [AggregateFeature] {
@@ -132,7 +118,7 @@ private struct IOSProviderRecommendationCard: View {
                         .font(Theme.Typography.secondary)
                         .foregroundStyle(.white.opacity(0.82))
                         .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                } else {
+                } else if isLoadingRecommendations {
                     VStack(spacing: Theme.Spacing.small) {
                         ForEach(0..<4, id: \.self) { _ in
                             SkeletonView(cornerRadius: Theme.Radius.standard)
@@ -140,6 +126,11 @@ private struct IOSProviderRecommendationCard: View {
                         }
                     }
                     .accessibilityLabel("正在加载推荐")
+                } else {
+                    Text("该平台暂未提供推荐功能")
+                        .font(Theme.Typography.secondary)
+                        .foregroundStyle(.white.opacity(0.82))
+                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
                 }
             } else {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
@@ -206,24 +197,6 @@ private struct IOSProviderRecommendationCard: View {
             }
         }
         .accessibilityLabel("\(provider.name)，\(feature.headline)")
-    }
-
-    private func appendOption(
-        title: String,
-        id: String,
-        destination: Destination,
-        to options: inout [AggregateFeature]
-    ) {
-        guard !options.contains(where: { $0.id == id }) else { return }
-        options.append(AggregateFeature(
-            id: id,
-            provider: provider,
-            coverURL: nil,
-            headline: title,
-            caption: String(localized: "平台推荐"),
-            detail: provider.name,
-            action: .open(destination)
-        ))
     }
 
     private func canPlay(_ feature: AggregateFeature) -> Bool {

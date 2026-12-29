@@ -129,7 +129,6 @@ struct AggregateHomeView: View {
             }
         #else
         let slots = model.featureSlots
-        let featured = Set(slots.compactMap { $0.feature?.playlistID })
         ScenePreservingScrollView {
             // The title stays outside the lazy stack: once unloaded it could no
             // longer report that it has scrolled away.
@@ -152,11 +151,7 @@ struct AggregateHomeView: View {
                             .pageSection(kind: "home-aggregate-roaming", estimatedHeight: 72)
                         // One flat list, one view per section: platforms that expand into a
                         // changing number of rows make the lazy stack lose track of its rows.
-                        ForEach(AggregateSection.all(
-                            in: model.homes,
-                            featured: featured,
-                            hidePlaylistsAndRadios: layoutPrefs.enhancedFeaturesEnabled && layoutPrefs.hideHomePlaylistsAndRadios
-                        )) { section in
+                        ForEach(AggregateSection.all(in: model.homes)) { section in
                             AggregateSectionView(section: section)
                                 .equatable()
                                 .pageSection(kind: section.kind, estimatedHeight: section.estimatedHeight)
@@ -623,7 +618,6 @@ private struct AggregateSection: Identifiable, Equatable {
         case loading(title: String)
         case songs([Track], title: String, page: AggregatePage)
         case scenes([QishuiListeningScene], isLoading: Bool)
-        case playlists([PlaylistSummary], slot: HomeDiscoverySlot)
         case albums([AlbumSummary])
         case artists([ArtistSummary])
     }
@@ -636,21 +630,10 @@ private struct AggregateSection: Identifiable, Equatable {
         lhs.id == rhs.id && lhs.home === rhs.home && lhs.content == rhs.content
     }
 
-    /// Qishui's listening modes, every platform's songs, then playlists, then albums and artists.
-    /// `featured` playlists already have a card in the first row.
+    /// Recommendation functions and song modules; playlist discovery belongs to Explore.
     @MainActor
-    static func all(
-        in homes: [AggregateProviderHome],
-        featured: Set<Int>,
-        hidePlaylistsAndRadios: Bool = false
-    ) -> [AggregateSection] {
-        var sections = homes.flatMap { modules(of: $0, featured: featured) }
-        if hidePlaylistsAndRadios {
-            sections.removeAll { section in
-                if case .playlists = section.content { return true }
-                return false
-            }
-        }
+    static func all(in homes: [AggregateProviderHome]) -> [AggregateSection] {
+        let sections = homes.flatMap { modules(of: $0) }
         return (0...4).flatMap { group in sections.filter { $0.group == group } }
     }
 
@@ -660,7 +643,6 @@ private struct AggregateSection: Identifiable, Equatable {
         case .failure: return "home-failure"
         case .loading, .songs: return "home-songs"
         case .scenes: return "home-scenes"
-        case .playlists: return "home-playlists"
         case .albums: return "home-albums"
         case .artists: return "home-artists"
         }
@@ -671,7 +653,7 @@ private struct AggregateSection: Identifiable, Equatable {
         case .scenes: return 498
         case .failure: return 120
         case .loading, .songs: return 240
-        case .playlists, .albums, .artists: return 260
+        case .albums, .artists: return 260
         }
     }
 
@@ -679,18 +661,15 @@ private struct AggregateSection: Identifiable, Equatable {
         switch content {
         case .scenes: return 0
         case .failure, .loading, .songs: return 1
-        case .playlists: return 2
         case .albums: return 3
         case .artists: return 4
         }
     }
 
     @MainActor
-    private static func modules(of home: AggregateProviderHome, featured: Set<Int>) -> [AggregateSection] {
+    private static func modules(of home: AggregateProviderHome) -> [AggregateSection] {
         let discovery = home.discovery
         let songSlots = Set(home.songSlots)
-        let shelves = Dictionary(home.playlistShelves(excluding: featured).map { ($0.slot, $0.playlists) },
-                                 uniquingKeysWith: { first, _ in first })
         var result: [AggregateSection] = []
         // Daily songs live in their featured card; only a failure needs a row here.
         if home.daily.isEmpty, !home.isLoadingDaily, let error = home.dailyError {
@@ -718,12 +697,13 @@ private struct AggregateSection: Identifiable, Equatable {
                 } else {
                     content = discovery.loadingSlots.contains(slot) && discovery.isLoading ? .loading(title: home.provider.homeTitle(for: slot)) : nil
                 }
-            case .discovery(let slot):
-                content = shelves[slot].map { .playlists($0, slot: slot) }
+            case .discovery:
+                content = nil
             }
             if let content { result.append(.init(id: "\(module.id):\(home.id)", home: home, content: content)) }
         }
-        if !discovery.failedSlots.isEmpty, !discovery.isLoading, discovery.contents.isEmpty {
+        let failedSongSlots = discovery.failedSlots.filter(home.provider.showsSongRows)
+        if !failedSongSlots.isEmpty, !discovery.isLoading, discovery.contents.isEmpty {
             result.append(.init(id: "failed:\(home.id)", home: home,
                                 content: .failure(title: String(localized: "推荐"),
                                                   message: String(localized: "推荐加载失败，请重试"))))
@@ -749,7 +729,6 @@ private struct AggregateSectionView: View, Equatable {
             case .failure(let title, let message): failure(title, message: message)
             case .loading(let title): loading(title)
             case .songs(let tracks, let title, let page): songs(tracks, title: title, page: page)
-            case .playlists(let playlists, let slot): playlistShelf(playlists, slot: slot)
             case .albums(let albums): albumShelf(albums)
             case .artists(let artists): artistShelf(artists)
             }
@@ -761,22 +740,6 @@ private struct AggregateSectionView: View, Equatable {
         VStack(alignment: .leading, spacing: HomeLayout.headerSpacing) {
             AggregateSectionHeader(provider: provider, title: String(localized: "听歌模式"))
             QishuiScenesModule(scenes: scenes, isLoading: isLoading)
-        }
-    }
-
-    private func playlistShelf(_ playlists: [PlaylistSummary], slot: HomeDiscoverySlot) -> some View {
-        VStack(alignment: .leading, spacing: HomeLayout.headerSpacing) {
-            AggregateSectionHeader(provider: provider, title: provider.homeTitle(for: slot)) {
-                openDestination(.aggregate(.discovery(provider, slot)))
-            }
-            HomeCoverShelf(items: playlists, cardWidth: HomeLayout.coverSize) { playlist in
-                NavigationLink(value: Destination.playlist(playlist.id)) {
-                    PlaylistCoverCard(playlist: playlist,
-                                      subtitle: slot == .radios ? playlist.copywriter ?? playlist.creator?.nickname : nil,
-                                      size: HomeLayout.coverSize, cornerRadius: HomeLayout.coverCornerRadius)
-                }
-                .buttonStyle(.interactiveCard)
-            }
         }
     }
 
@@ -892,7 +855,6 @@ enum AggregatePage: Hashable {
 struct AggregatePageView: View {
     let page: AggregatePage
     @ObservedObject private var model = AggregateHomeModel.shared
-    @ObservedObject private var roaming = AggregateRoamingService.shared
 
     private var home: AggregateProviderHome? { model.home(of: page.provider) }
 
@@ -930,8 +892,6 @@ struct AggregatePageView: View {
                 await model.home(of: page.provider)?.loadCatalog(force: false)
             case .daily:
                 await ExploreCatalog.shared.load()
-            case .qishuiModes:
-                roaming.rebuildDirectorySync()
             default:
                 break
             }
@@ -972,20 +932,13 @@ struct AggregatePageView: View {
             available: availableScenes
         ).map(\.id))
         let scenes = availableScenes.filter { !preferredIDs.contains($0.id) }
-        let sceneModes = Set(availableScenes.map(\.mode))
-        let quickModeIDs = Set(AggregateRecommendationModes.quickModes(for: page.provider).map(\.id))
-        let modes = (roaming.directory[page.provider] ?? []).filter {
-            !quickModeIDs.contains($0.id)
-                && !sceneModes.contains($0.id)
-                && !$0.id.hasPrefix("qishui:")
-        }
         return ScenePreservingScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                 HStack(spacing: Theme.Spacing.control) {
                     PlatformMark(provider: page.provider, size: 32)
                     Text(page.title).font(Theme.Typography.detailTitle).lineLimit(1)
                 }
-                if !scenes.isEmpty || !modes.isEmpty {
+                if !scenes.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: ListeningModeCard.side))],
                               alignment: .leading, spacing: Theme.Spacing.small) {
                         ForEach(scenes) { scene in
@@ -996,16 +949,6 @@ struct AggregatePageView: View {
                                 status: .idle
                             ) {
                                 AggregateFeaturePlayback.playScene(provider: page.provider, scene: scene)
-                            }
-                        }
-                        ForEach(modes) { mode in
-                            ListeningModeCard(
-                                title: mode.name,
-                                mode: mode.id,
-                                icon: ListeningModeIcons.image(for: mode.id),
-                                status: .idle
-                            ) {
-                                AggregateFeaturePlayback.playMode(provider: page.provider, modeID: mode.id)
                             }
                         }
                     }
