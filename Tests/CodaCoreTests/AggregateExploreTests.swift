@@ -17,6 +17,14 @@ import Testing
         #expect(ExploreCategory.all(of: []).isEmpty)
     }
 
+    @Test func recommendedPlaylistsAreDiscoverableWithoutAnExploreShelvesAPI() {
+        TestPlatformRegistry.withDefaults {
+            let categories = ExploreCategory.all(of: [.netease])
+            #expect(categories.first?.title == "推荐歌单")
+            #expect(categories.first?.sources == [.init(provider: .netease, feed: .recommended)])
+        }
+    }
+
     @Test func platformsTakeTurnsAndLaterPagesKeepEarlierCards() async throws {
         let pages: [MusicProvider: [[PlaylistSummary]]] = [
             .netease: [[try playlist(1), try playlist(2)], [try playlist(2), try playlist(3)]],

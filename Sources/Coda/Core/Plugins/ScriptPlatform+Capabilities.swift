@@ -785,7 +785,6 @@ extension ScriptPlatform: PlatformHomeFeed, PlatformExplore, PlatformQishuiFeed 
         guard has("explore@1", "getShelves") else { return false }
         guard let value = try? await call("explore@1", "getShelves") else { return nil }
         let fresh = Self.mapShelves(PluginModels.items(value))
-        guard !fresh.isEmpty else { return false }
         guard fresh.map(\.feed) != exploreShelves.map(\.feed) else { return false }
         dynamicExploreShelves = fresh
         return true

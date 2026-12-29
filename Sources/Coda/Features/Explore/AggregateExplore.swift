@@ -20,8 +20,12 @@ struct ExploreCategory: Identifiable, Equatable {
     /// Each platform's shelves (`PlatformExplore`), tier by tier; shelves with one name join.
     @MainActor
     static func all(of providers: [MusicProvider]) -> [ExploreCategory] {
-        let shelves = providers.flatMap { provider in
+        var shelves = providers.flatMap { provider in
             ((provider.platform as? any PlatformExplore)?.exploreShelves ?? []).map { (provider, $0) }
+        }
+        for provider in providers where provider.supports(.recommendedPlaylists)
+            && !shelves.contains(where: { $0.0 == provider && $0.1.tier == .recommended }) {
+            shelves.append((provider, .recommended))
         }
         var result: [ExploreCategory] = []
         for tier in [ExploreTier.recommended, .popular, .curated, .styles] {
@@ -46,6 +50,8 @@ final class ExploreCatalog: ObservableObject {
     static let shared = ExploreCatalog()
     /// Changes when a platform's categories arrive.
     @Published private var revision = 0
+    @Published private(set) var isLoading = false
+    @Published private(set) var hasLoaded = false
     private let gate = PanelRefreshGate()
 
     /// Guests browse the platform they chose.
@@ -70,6 +76,12 @@ final class ExploreCatalog: ObservableObject {
 
     /// Without the answer a platform still takes part in 「推荐歌单」; the next visit asks again.
     func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer {
+            isLoading = false
+            hasLoaded = true
+        }
         for provider in Self.providers {
             guard let explore = provider.platform as? any PlatformExplore,
                   let ticket = gate.begin(key: provider.rawValue, lifetime: 3600) else { continue }
@@ -210,7 +222,15 @@ final class ExploreCategoryModel: ObservableObject {
     }
 
     static func request(_ source: ExploreCategory.Source, _ cursor: ExploreCursor) async throws -> ExplorePage {
-        guard let explore = source.provider.platform as? any PlatformExplore else { throw MusicProviderError.unsupported }
+        let explore = source.provider.platform as? any PlatformExplore
+        if source.feed == .recommended,
+           !(explore?.exploreShelves.contains(where: { $0.feed == .recommended || $0.tier == .recommended }) ?? false),
+           source.provider.supports(.recommendedPlaylists) {
+            return try await MusicProviderContext.scope(source.provider) {
+                .init(playlists: try await PlatformCatalogStore.shared.recommendedPlaylists(limit: 100), next: nil)
+            }
+        }
+        guard let explore else { throw MusicProviderError.unsupported }
         return try await MusicProviderContext.scope(source.provider) { try await explore.explorePage(source.feed, cursor: cursor) }
     }
 }

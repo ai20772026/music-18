@@ -47,11 +47,13 @@ final class HomeSongSuggestionsModel: ObservableObject {
 
     @Published private(set) var likedTracks: [Track] = []
     @Published private(set) var songTracks: [Track] = []
+    @Published private(set) var artistTracks: [Track] = []
     @Published private(set) var seed: Track?
     @Published private(set) var isLoading = false
     @Published private(set) var hasCompletedLoad = false
     @Published private(set) var likedError: String?
     @Published private(set) var songError: String?
+    @Published private(set) var artistError: String?
     private var generation = UUID()
     private var previousSeeds: Set<Int> = []
     private var seedAccountID: String?
@@ -78,11 +80,13 @@ final class HomeSongSuggestionsModel: ObservableObject {
         isLoading = true
         likedError = nil
         songError = nil
+        artistError = nil
         // Keep the previous batch visible during a refresh in the same account.
         // Account changes must never display another user's recommendations.
         if seedAccountID != context.accountKey {
             likedTracks = []
             songTracks = []
+            artistTracks = []
             seed = nil
             hasLoaded = false
         }
@@ -93,12 +97,19 @@ final class HomeSongSuggestionsModel: ObservableObject {
             seedAccountID = context.accountKey
         }
         let seeds = HomeSongSuggestionSelection.seeds(from: context.likedIDs.shuffled(), avoiding: previousSeeds)
-        async let liked = Self.likedSuggestions(ids: seeds)
-        async let song = Self.songSuggestions(context: context, currentTrack: currentTrack)
+        let provider = MusicProviderContext.shared.current
+        let supportsSimilarSongs = provider.supports(.personalizedSuggestions)
+        let supportsSimilarArtists = provider.supports(.similarArtists) && provider.supports(.artistDetail)
+        async let liked = supportsSimilarSongs ? Self.likedSuggestions(ids: seeds) : (groups: [[Track]](), failed: false)
+        async let song = Self.songSuggestions(context: context, currentTrack: currentTrack,
+                                              supportsSimilarSongs: supportsSimilarSongs)
         let (likedResult, songResult) = await (liked, song)
+        let artistResult = supportsSimilarArtists
+            ? await Self.artistSuggestions(seed: songResult.seed, excluding: Set(context.likedIDs))
+            : (tracks: [Track](), failed: false)
         guard !Task.isCancelled, generation == request,
               authentication == MusicProviderContext.shared.authenticationKey else { return }
-        hasLoaded = !likedResult.failed && !songResult.failed
+        hasLoaded = !likedResult.failed && !songResult.failed && !artistResult.failed
         loadedContext = context
         fetchedAt = Date()
         if !likedResult.failed { previousSeeds = Set(seeds) }
@@ -107,6 +118,9 @@ final class HomeSongSuggestionsModel: ObservableObject {
         seed = songResult.seed
         songTracks = HomeSongSuggestionSelection.select([songResult.tracks], excluding: Set([songResult.seed?.id].compactMap { $0 }))
         songError = songResult.failed ? String(localized: "推荐加载失败，请重试") : nil
+        artistTracks = HomeSongSuggestionSelection.select([artistResult.tracks],
+                                                           excluding: Set(context.likedIDs).union([songResult.seed?.id].compactMap { $0 }))
+        artistError = artistResult.failed ? String(localized: "推荐加载失败，请重试") : nil
     }
 
     private static func likedSuggestions(ids: [Int]) async -> (groups: [[Track]], failed: Bool) {
@@ -124,7 +138,8 @@ final class HomeSongSuggestionsModel: ObservableObject {
         }
     }
 
-    private static func songSuggestions(context: Context, currentTrack: Track?) async -> (seed: Track?, tracks: [Track], failed: Bool) {
+    private static func songSuggestions(context: Context, currentTrack: Track?,
+                                        supportsSimilarSongs: Bool) async -> (seed: Track?, tracks: [Track], failed: Bool) {
         var source = currentTrack
         if source == nil, context.accountKey != nil {
             source = try? await MusicLibrary.playRecords(uid: context.uid ?? 0, week: true).first?.song
@@ -133,10 +148,40 @@ final class HomeSongSuggestionsModel: ObservableObject {
             source = try? await MusicLibrary.songDetails(ids: [id]).songs.first
         }
         guard let source else { return (nil, [], false) }
+        guard supportsSimilarSongs else { return (source, [], false) }
         do {
             return (source, try await MusicLibrary.similarSongs(id: source.id, limit: 12), false)
         } catch {
             return (source, [], true)
+        }
+    }
+
+    private static func artistSuggestions(seed: Track?, excluding excluded: Set<Int>) async
+        -> (tracks: [Track], failed: Bool) {
+        guard let artistID = seed?.artists.first?.id else { return ([], false) }
+        do {
+            let artists = try await MusicLibrary.similarArtists(id: artistID)
+            guard !artists.isEmpty else { return ([], false) }
+            struct IndexedTracks {
+                let index: Int
+                let tracks: [Track]?
+            }
+            let result = await withTaskGroup(of: IndexedTracks.self) { group in
+                for (index, artist) in artists.prefix(3).enumerated() {
+                    group.addTask {
+                        IndexedTracks(index: index, tracks: try? await MusicLibrary.artist(id: artist.id).hotSongs)
+                    }
+                }
+                var tracksByIndex: [Int: [Track]] = [:]
+                for await item in group {
+                    if let tracks = item.tracks { tracksByIndex[item.index] = tracks }
+                }
+                return artists.indices.prefix(3).compactMap { tracksByIndex[$0] }
+            }
+            return (HomeSongSuggestionSelection.select(result, excluding: excluded, limit: 24),
+                    result.isEmpty)
+        } catch {
+            return ([], true)
         }
     }
 }

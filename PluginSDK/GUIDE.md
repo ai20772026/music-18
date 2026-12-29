@@ -364,7 +364,7 @@ module.exports.activate = function (coda) {
 | 成员 | 说明 |
 | --- | --- |
 | `shelves`（常量） | `[{ id, title, tier }]`，`tier` 为 `recommended`、`popular`、`curated`、`styles` |
-| `getShelves()` | 动态分类，形状同上，取到后替换 `shelves` |
+| `getShelves()` | 动态分类，形状同上；成功返回空数组会清除旧货架，失败须抛错并保留上次结果 |
 | `getSectionItems(id, offset, limit)` | `Page<Playlist>` |
 
 ### `mutations@1` 收藏与编辑
