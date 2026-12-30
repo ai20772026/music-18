@@ -28,5 +28,13 @@ import Testing
         let spotify = MusicProvider(rawValue: "spotify")!
         #expect(ProviderRecommendationCatalog.otherModeNames(for: spotify).contains("AI DJ"))
         #expect(ProviderRecommendationCatalog.exploreChartNames(for: spotify).isEmpty)
+
+        let netease = MusicProvider(rawValue: "netease")!
+        #expect(ProviderRecommendationCatalog.otherModeNames(for: netease).contains("深夜治愈"))
+        #expect(ProviderRecommendationCatalog.otherModeNames(for: netease).contains("散步漫游"))
+
+        let bodian = MusicProvider(rawValue: "bodian")!
+        #expect(ProviderRecommendationCatalog.otherModeNames(for: bodian).contains("City Walk"))
+        #expect(ProviderRecommendationCatalog.otherModeNames(for: bodian).contains("自习室"))
     }
 }
