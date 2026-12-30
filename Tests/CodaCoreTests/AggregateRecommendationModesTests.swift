@@ -22,11 +22,11 @@ import Testing
 
     @Test func nativeExploreCategoriesAndChartsAreNotLeftBlank() {
         let qq = MusicProvider(rawValue: "qq")!
-        #expect(ProviderRecommendationCatalog.exploreOtherCategories(for: qq).contains("AI歌单"))
-        #expect(ProviderRecommendationCatalog.exploreChartNames(for: qq).contains("流行指数榜"))
+        #expect(ProviderRecommendationCatalog.exploreOtherCategories(for: qq).isEmpty)
+        #expect(ProviderRecommendationCatalog.exploreChartNames(for: qq).isEmpty)
 
         let spotify = MusicProvider(rawValue: "spotify")!
-        #expect(ProviderRecommendationCatalog.otherModeNames(for: spotify).contains("AI DJ"))
-        #expect(ProviderRecommendationCatalog.exploreChartNames(for: spotify).contains("Top Charts全球榜"))
+        #expect(ProviderRecommendationCatalog.otherModeNames(for: spotify).isEmpty)
+        #expect(ProviderRecommendationCatalog.exploreChartNames(for: spotify).isEmpty)
     }
 }

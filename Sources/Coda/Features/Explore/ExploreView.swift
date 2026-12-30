@@ -56,8 +56,11 @@ struct ExploreView: View {
 
             HStack(spacing: Theme.Spacing.control) {
                 browseCard(recommendationTitle, icon: "sparkles", destination: recommendationDestination)
-                browseCard("其他歌单", icon: "music.note.list", destination: .providerPlaylistCategories(provider))
-                if provider.supports(.toplists) || !ProviderRecommendationCatalog.exploreChartNames(for: provider).isEmpty {
+                if provider.platform is any PlatformExplore
+                    || provider.supports(.searchPlaylists) {
+                    browseCard("其他歌单", icon: "music.note.list", destination: .providerPlaylistCategories(provider))
+                }
+                if provider.supports(.toplists) {
                     browseCard("排行榜", icon: "chart.bar", destination: .providerToplists(provider))
                 }
             }

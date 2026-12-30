@@ -961,25 +961,8 @@ struct AggregatePageView: View {
                     ErrorStateView(message: error) { Task { await home?.load(force: true) } }
                         .frame(minHeight: 220)
                 } else {
-                    let names = ProviderRecommendationCatalog.otherModeNames(for: page.provider)
-                    if names.isEmpty {
-                        EmptyStateView(icon: "waveform", title: "暂无其他听歌模式")
-                            .frame(maxWidth: .infinity, minHeight: 220)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: ListeningModeCard.side))],
-                                  alignment: .leading, spacing: Theme.Spacing.small) {
-                            ForEach(names, id: \.self) { name in
-                                ListeningModeCard(
-                                    title: name,
-                                    mode: "scene_mode_\(name)",
-                                    icon: Image(systemName: "waveform"),
-                                    status: .idle
-                                ) {
-                                    AggregateFeaturePlayback.playMode(provider: page.provider, modeID: "explore")
-                                }
-                            }
-                        }
-                    }
+                    EmptyStateView(icon: "waveform", title: "暂无其他听歌模式")
+                        .frame(maxWidth: .infinity, minHeight: 220)
                 }
                 PlayerClearanceSpacer()
             }
