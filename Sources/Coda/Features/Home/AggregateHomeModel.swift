@@ -39,10 +39,12 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
         self.provider = provider
         self.userID = userID
         id = "\(provider.rawValue):\(userID)"
-        let saved = provider.homeModules.contains(.scenes)
+        let supportsModes = provider.homeModules.contains(.scenes)
+            || provider.platform is any PlatformQishuiFeed
+        let saved = supportsModes
             ? QishuiSceneCache.load(provider: provider, userID: userID) : []
         scenes = saved
-        isLoadingScenes = provider.homeModules.contains(.scenes) && saved.isEmpty
+        isLoadingScenes = supportsModes && saved.isEmpty
         if SettingsManager.shared.homeSnapshotCacheEnabled {
             let cacheKey = id
             Task { @MainActor [weak self] in
@@ -183,10 +185,9 @@ final class AggregateProviderHome: ObservableObject, Identifiable {
     }
 
     private func loadScenes(force: Bool) async {
-        guard provider.homeModules.contains(.scenes),
-              let feed = provider.platform as? any PlatformQishuiFeed,
+        guard let feed = provider.platform as? any PlatformQishuiFeed,
               let ticket = scenesGate.begin(key: MusicProviderContext.shared.authenticationKey ?? "", lifetime: 900, force: force) else {
-            if provider.homeModules.contains(.scenes) { isLoadingScenes = false }
+            isLoadingScenes = false
             return
         }
         isLoadingScenes = scenes.isEmpty

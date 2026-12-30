@@ -4,7 +4,30 @@ import Foundation
 
 enum ProviderRecommendationCatalog {
     static func otherModeNames(for provider: MusicProvider) -> [String] {
-        []
+        switch provider.rawValue {
+        case "netease":
+            return ["元气通勤", "运动健身", "深夜治愈", "学习专注", "放松冥想", "开车兜风", "做家务", "咖啡馆", "散步漫游"]
+        case "qq":
+            return ["流行", "摇滚", "电子", "民谣", "说唱", "古典", "通勤", "运动", "睡眠", "学习", "开车", "放松", "聚会"]
+        case "kugou":
+            return ["运动", "睡眠", "学习", "通勤", "开车", "放松", "聚会", "怀旧", "治愈", "古风", "DJ舞曲"]
+        case "qishui":
+            return ["运动", "睡眠", "学习", "通勤", "开车", "放松", "治愈", "怀旧", "说唱", "摇滚", "电子", "民谣"]
+        case "kuwo":
+            return ["流行", "摇滚", "电子", "民谣", "说唱", "古典", "通勤", "运动", "睡眠", "学习", "开车", "放松", "治愈", "怀旧"]
+        case "bodian":
+            return ["学习", "睡眠", "通勤", "跑步", "开车", "City Walk", "自习室", "放松", "运动", "治愈"]
+        case "migu":
+            return ["流行", "摇滚", "电子", "民谣", "说唱", "古典", "通勤", "运动", "睡眠", "学习", "开车", "放松", "治愈", "怀旧"]
+        case "spotify":
+            return ["Home推荐流", "AI DJ", "Radio", "Daylist", "Time Capsule", "Your Daily Drive", "Blend"]
+        case "youtube-music", "youtube":
+            return ["My Mix", "Artist Mix", "Genre Mix", "运动", "专注", "放松", "睡眠", "通勤", "Radio", "Samples"]
+        case "applemusic":
+            return ["Get Up! Mix", "个人电台", "Apple Music 1电台", "类型电台", "音乐回忆/Replay年度月度回顾"]
+        default:
+            return []
+        }
     }
 
     static func exploreOtherCategories(for provider: MusicProvider) -> [String] {

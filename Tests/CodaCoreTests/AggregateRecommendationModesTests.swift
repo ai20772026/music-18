@@ -26,7 +26,7 @@ import Testing
         #expect(ProviderRecommendationCatalog.exploreChartNames(for: qq).isEmpty)
 
         let spotify = MusicProvider(rawValue: "spotify")!
-        #expect(ProviderRecommendationCatalog.otherModeNames(for: spotify).isEmpty)
+        #expect(ProviderRecommendationCatalog.otherModeNames(for: spotify).contains("AI DJ"))
         #expect(ProviderRecommendationCatalog.exploreChartNames(for: spotify).isEmpty)
     }
 }

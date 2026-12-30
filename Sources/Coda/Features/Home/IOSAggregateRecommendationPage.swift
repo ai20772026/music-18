@@ -22,7 +22,7 @@ struct IOSAggregateRecommendationPage: View {
         ScenePreservingScrollView {
             VStack(alignment: .leading, spacing: HomeLayout.sectionSpacing) {
                 AppTabRootTitleHeader(pageGapBelow: HomeLayout.sectionSpacing + 8)
-                LazyVStack(alignment: .leading, spacing: HomeLayout.sectionSpacing) {
+                VStack(alignment: .leading, spacing: HomeLayout.sectionSpacing) {
                     if mode.browsingProviders.isEmpty {
                         EmptyStateView(
                             icon: "square.stack.3d.up.slash",
