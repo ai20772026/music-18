@@ -138,15 +138,12 @@ enum ProviderRecommendationCatalog {
             if provider.supports(.recommendedSongs) {
                 add(id: "shortcut:new", title: "新歌推荐", caption: "直接播放", action: .roamingMode(provider, "daily"))
             }
-            if !home.scenes.isEmpty,
-               home.scenes.count > AggregateRecommendationModes.preferredScenes(for: provider, available: home.scenes).count {
-                add(
-                    id: "other-modes:\(provider.rawValue)",
-                    title: "其他模式",
-                    caption: "平台返回的其他场景",
-                    action: .open(.aggregate(.qishuiModes(provider)))
-                )
-            }
+            add(
+                id: "other-modes:\(provider.rawValue)",
+                title: "其他模式",
+                caption: "进入独立页",
+                action: .open(.aggregate(.qishuiModes(provider)))
+            )
         } else if provider == .netease {
             if home.isSignedIn, provider.supports(.intelligenceList) {
                 add(id: "heartbeat", title: "心动模式", caption: "智能推荐", action: .roamingMode(provider, "heartbeat"))

@@ -935,6 +935,8 @@ struct AggregatePageView: View {
             available: availableScenes
         ).map(\.id))
         let scenes = availableScenes.filter { !preferredIDs.contains($0.id) }
+        let fallbackNames = ProviderRecommendationCatalog.otherModeNames(for: page.provider)
+            .filter { name in !scenes.contains { $0.title == name } }
         return ScenePreservingScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                 HStack(spacing: Theme.Spacing.control) {
@@ -955,31 +957,29 @@ struct AggregatePageView: View {
                             }
                         }
                     }
-                } else if home?.isLoadingScenes == true {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 220)
-                } else if let error = home?.scenesError {
-                    ErrorStateView(message: error) { Task { await home?.load(force: true) } }
-                        .frame(minHeight: 220)
-                } else {
-                    let names = ProviderRecommendationCatalog.otherModeNames(for: page.provider)
-                    if names.isEmpty {
-                        EmptyStateView(icon: "waveform", title: "暂无其他听歌模式")
-                            .frame(maxWidth: .infinity, minHeight: 220)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: ListeningModeCard.side))],
-                                  alignment: .leading, spacing: Theme.Spacing.small) {
-                            ForEach(names, id: \.self) { name in
-                                ListeningModeCard(
-                                    title: name,
-                                    mode: "scene_mode_\(name)",
-                                    icon: Image(systemName: "waveform"),
-                                    status: .idle
-                                ) {
-                                    AggregateFeaturePlayback.playMode(provider: page.provider, modeID: "explore")
-                                }
+                }
+                if !fallbackNames.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: ListeningModeCard.side))],
+                              alignment: .leading, spacing: Theme.Spacing.small) {
+                        ForEach(fallbackNames, id: \.self) { name in
+                            ListeningModeCard(
+                                title: name,
+                                mode: "scene_mode_\(name)",
+                                icon: Image(systemName: "waveform"),
+                                status: .idle
+                            ) {
+                                AggregateFeaturePlayback.playMode(provider: page.provider, modeID: "explore")
                             }
                         }
                     }
+                } else if scenes.isEmpty, home?.isLoadingScenes == true {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 220)
+                } else if scenes.isEmpty, let error = home?.scenesError {
+                    ErrorStateView(message: error) { Task { await home?.load(force: true) } }
+                        .frame(minHeight: 220)
+                } else if scenes.isEmpty {
+                    EmptyStateView(icon: "waveform", title: "暂无其他听歌模式")
+                        .frame(maxWidth: .infinity, minHeight: 220)
                 }
                 PlayerClearanceSpacer()
             }
