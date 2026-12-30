@@ -149,7 +149,7 @@ enum ProviderRecommendationCatalog {
                 add(id: "shortcut:daily", title: "每日推荐", caption: "直接播放", action: .roamingMode(provider, "daily"))
             }
             if provider.supports(.personalFM) {
-                add(id: "shortcut:radio", title: "私人电台", caption: "直接播放", action: .roamingMode(provider, "fm:default"))
+                add(id: "shortcut:recommendation", title: "推荐模式", caption: "进入独立页", action: .open(.aggregate(.qishuiModes(provider))))
             }
             if provider.supports(.recommendedSongs) {
                 add(id: "shortcut:new", title: "新歌推荐", caption: "直接播放", action: .roamingMode(provider, "daily"))
@@ -269,7 +269,7 @@ enum ProviderRecommendationCatalog {
             case "qishui":
                 if provider.supports(.recommendedSongs) { add(id: "shortcut:guess", title: "猜你喜欢", caption: "直接播放", action: .roamingMode(provider, "recommended")) }
                 if provider.supports(.dailySongs) { add(id: "shortcut:daily", title: "每日推荐", caption: "直接播放", action: .roamingMode(provider, "daily")) }
-                if provider.supports(.personalFM) { add(id: "shortcut:radio", title: "私人电台", caption: "直接播放", action: .roamingMode(provider, "fm:default")) }
+                if provider.supports(.personalFM) { add(id: "shortcut:recommendation", title: "推荐模式", caption: "进入独立页", action: .open(.aggregate(.qishuiModes(provider)))) }
                 if provider.supports(.recommendedSongs) { add(id: "shortcut:new", title: "新歌推荐", caption: "直接播放", action: .roamingMode(provider, "daily")) }
             case "kuwo":
                 if provider.supports(.recommendedSongs) { add(id: "shortcut:guess", title: "猜你喜欢", caption: "直接播放", action: .roamingMode(provider, "recommended")) }
